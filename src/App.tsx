@@ -15,7 +15,14 @@ import { isPreviewMode, PREVIEW_ACCESS_TOKEN, PREVIEW_EMAIL, PREVIEW_USER_NAME, 
 
 type Membership = "checking" | "member" | "not_member" | { error: string };
 
+// [개발 전용] .env.local에 VITE_DEV_LOGIN=1을 두면 개발 서버에서만 로그인(Google·초대 코드)을 건너뛴다.
+// import.meta.env.DEV가 거짓인 운영 빌드에서는 이 분기가 코드째 사라진다.
 export default function App() {
+  // [개발 전용] .env.local에 VITE_DEV_LOGIN=1을 두면 개발 서버에서만 로그인(Google·초대 코드)을 건너뛴다.
+  // import.meta.env.DEV가 거짓인 운영 빌드에서는 이 분기가 코드째 사라진다.
+  if (import.meta.env.DEV && import.meta.env.VITE_DEV_LOGIN === "1") {
+    return <DashboardApp email="local@dev" accessToken="dev-local" onLogout={() => window.location.reload()} />;
+  }
   if (isPreviewMode()) {
     return <DashboardApp email={PREVIEW_EMAIL} userName={PREVIEW_USER_NAME} accessToken={PREVIEW_ACCESS_TOKEN} onLogout={previewLogout} />;
   }
