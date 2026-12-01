@@ -4,11 +4,16 @@
 // - 위치·크기·모드는 이 브라우저에만 저장한다(localStorage). 계산은 frameGeometry.ts(순수 로직).
 // - 사이드(기본)/전체 모드, Esc는 전체 → 사이드 → 닫기. 폭 640px 이하에서는 전체 시트(이동·크기 조절 없음).
 // - 모델·서버에는 아직 연결하지 않는다. 입력한 말은 화면에만 남고 어디로도 전송되지 않는다(⑤단계에서 /agent/chat 연결).
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { isPreviewMode } from "../preview/mode"; // PREVIEW-ONLY
 import * as G from "./frameGeometry";
 import { readMode, readRect, writeMode, writeRect, type FrameMode } from "./prefs";
 import { WIDE_QUERY, useMediaQuery } from "./useMediaQuery";
+import { useSelection } from "../state/selection";
+import CardLauncher from "./cards/CardLauncher";
+import ToolTable from "./cards/ToolTable";
+import { downloadCsv, printReport } from "./reportExport";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, resetChat, sendMessage, useChat, type Step } from "./chatStore";
 import styles from "./AgentWindow.module.css";
 
 const STARTERS = ["선택한 굴뚝의 어제 NOx 평균은?", "오늘 초과한 굴뚝을 알려줘", "기준을 넘으면 어떤 절차가 진행돼?"];
@@ -19,7 +24,39 @@ const vp = (): G.Viewport => ({
   h: document.documentElement.clientHeight || window.innerHeight,
 });
 
-interface Msg { id: number; who: "user" | "agent"; text: string }
+
+// 기다리는 동안 보이는 점자 스피너(80ms마다 한 칸). 움직임을 줄이는 설정이면 멈춘 점 세 개만 보인다.
+const SPIN = ["⠏⠀⠀", "⠋⠁⠀", "⠉⠉⠀", "⠈⠉⠁", "⠀⠉⠉", "⠀⠈⠙", "⠀⠀⠹", "⠀⠀⢸", "⠀⠀⣰", "⠀⢀⣠", "⠀⣀⣀", "⢀⣀⡀", "⣀⣀⠀", "⣄⡀⠀", "⣆⠀⠀", "⡇⠀⠀"];
+function Spinner() {
+  const [i, setI] = useState(0);
+  const still = typeof window !== "undefined" && !!window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
+  useEffect(() => {
+    if (still) return;
+    const t = window.setInterval(() => setI((n) => (n + 1) % SPIN.length), 80);
+    return () => window.clearInterval(t);
+  }, [still]);
+  return <span aria-hidden="true" style={{ fontFamily: "monospace", whiteSpace: "pre" }}>{still ? "···" : SPIN[i]}</span>;
+}
+const KIND_ICON: Record<string, string> = { regex: "🔵", guardrail: "🛡️", bedrock: "🟠", code: "⚪", db: "🟢", card: "🟣" };
+const KIND_NAME: Record<string, string> = { regex: "정규식", guardrail: "가드레일", bedrock: "Bedrock", code: "코드", db: "DB", card: "카드" };
+/** 답을 내기까지 통과한 단계. 정규식 흐름을 손볼 때 어디서 갈렸는지 보려고 답 아래에 그대로 보여 준다. */
+function PathView({ steps }: { steps: Step[] }) {
+  if (!steps.length) return null;
+  const bedrock = steps.some((s) => s.kind === "bedrock");
+  return (
+    <div className={styles.path} aria-label="통과한 단계">
+      <strong>입력 → 흐름 → 출력{bedrock ? " · Bedrock 호출됨" : " · Bedrock 호출 없음"}</strong>
+      <ol>
+        {steps.map((s, i) => (
+          <li key={i}>
+            <span title={KIND_NAME[s.kind] ?? s.kind}>{KIND_ICON[s.kind] ?? "·"}</span> {s.stage}
+            {s.detail ? <em> — {s.detail}</em> : null}
+          </li>
+        ))}
+      </ol>
+    </div>
+  );
+}
 
 export interface AgentSiteContext {
   siteId: string;
@@ -45,8 +82,9 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   const [mode, setModeState] = useState<FrameMode>(() => readMode());
   const [rect, setRectState] = useState<G.Rect | null>(() => readRect(vp()));
   const [dragging, setDragging] = useState(false);
-  const [messages, setMessages] = useState<Msg[]>([]);
+  const messages = useChat((s) => s.messages);
   const [text, setText] = useState("");
+  const pending = useChat((s) => s.pending); // 답을 기다리는 동안 스피너를 보여 준다
   const rectRef = useRef(rect);
   rectRef.current = rect;
   const modeRef = useRef(mode);
@@ -57,8 +95,6 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   const cleanupRef = useRef<(() => void) | null>(null);
   const logRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
-  const idRef = useRef(0);
-  const timers = useRef<number[]>([]);
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
 
@@ -133,13 +169,33 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     return () => {
       document.removeEventListener("keydown", onKey);
       cleanupRef.current?.();
-      for (const t of timers.current) window.clearTimeout(t);
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+  // 스크롤: 새 글이 오면 아래로 따라가되, 답의 첫 줄이 대화 영역 위에 닿으면 더 내리지 않는다(긴 표가 와도 답을 처음부터 읽는다).
+  // 사용자가 위로 올려 읽고 있으면(아래에서 떨어져 있으면) 움직이지 않는다.
+  const msgRefs = useRef(new Map<number, HTMLDivElement>());
+  const stick = useRef(true);
+  const follow = () => {
+    const el = logRef.current;
+    if (!el || !stick.current) return;
+    const last = messages[messages.length - 1];
+    const node = last ? msgRefs.current.get(last.id) : undefined;
+    const bottom = el.scrollHeight - el.clientHeight;
+    const top = node && last?.who === "agent" ? node.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 12 : bottom;
+    const want = Math.min(bottom, top);
+    if (want > el.scrollTop) el.scrollTop = want;
+  };
+  const onLogScroll = () => {
+    const el = logRef.current;
+    if (el) stick.current = el.scrollHeight - el.scrollTop - el.clientHeight < 48;
+  };
   useEffect(() => {
-    if (logRef.current) logRef.current.scrollTop = logRef.current.scrollHeight;
-  }, [messages]);
+    if (messages.length === 0) revealed.clear(); // 새 대화: id가 다시 1부터 시작한다
+    stick.current = true; // 새 질문·새 답이 오면 다시 따라간다
+    follow();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages, pending]);
   useEffect(() => {
     if (!siteContext?.initialPrompt) return;
     setText(siteContext.initialPrompt);
@@ -155,17 +211,23 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     el.style.height = `${h}px`;
     el.style.overflowY = el.scrollHeight > 140 ? "auto" : "hidden";
   };
+  // 지도에서 고른 굴뚝을 에이전트에 알린다(사업장id:굴뚝번호). 고르지 않았으면 보내지 않는다.
+  const selSite = useSelection((s) => s.selectedSiteId);
+  const selCode = useSelection((s) => s.selectedStackCode);
+  const selRef = useRef<string | null>(null);
+  const selSiteRef = useRef<string | null>(null);
+  selSiteRef.current = selSite ?? null; // 사업장만 골랐을 때도 알린다(개인 범위 카드가 쓴다)
+  // 굴뚝을 따로 고르지 않았으면 상세 서랍이 보여 주는 굴뚝(siteContext.stackCode)을 쓴다: 사용자가 보는 것과 같은 대상
+  const shownCode = selCode ?? (siteContext && siteContext.siteId === selSite ? siteContext.stackCode : null);
+  selRef.current = selSite && shownCode ? `${selSite}:${shownCode}` : null;
+  // 대화 상태는 chatStore에 있어서 창을 닫아도 남는다. 지우려면 머리의 "새 대화" 버튼(resetChat).
+  const ctx = () => ({ stackId: selRef.current, siteId: selSiteRef.current });
   const submit = () => {
     const value = text.trim();
-    if (!value) return;
-    const mine: Msg = { id: ++idRef.current, who: "user", text: value };
-    setMessages((m) => [...m, mine]);
+    if (!value || (CARD_URL && pending)) return; // 답이 오기 전에는 다음 질문을 받지 않는다
     setText("");
     requestAnimationFrame(grow);
-    // 모델이 없으므로 답변을 만들지 않고, 연결 전이라는 안내만 보여 준다.
-    timers.current.push(window.setTimeout(() => {
-      setMessages((m) => [...m, { id: ++idRef.current, who: "agent", text: "에이전트가 아직 연결되지 않았습니다." }]);
-    }, 350));
+    sendMessage(value, ctx());
   };
 
   const moved = active && rect;
@@ -203,10 +265,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
             </button>
           )}
           <img src="/mascot.png" alt="" width={40} height={40} className={styles.headIcon} />
-          <div className={styles.title}>
-            <strong>에이전트</strong>
-            <span>화면 틀 미리보기 · 모델 미연결</span>
-          </div>
+          <div className={styles.title} />
           {/* 화면 돌아다니기(마스코트) 스위치: 한 줄을 차지하지 않도록 머리에 둔다. 설명은 마우스를 올리면 보인다 */}
           <label className={styles.roam} title="화면 돌아다니기: 켜면 창을 닫았을 때 마스코트가 화면 가장자리를 돌아다닙니다. 끄면 우하단에 고정됩니다.">
             <span className={styles.roamText}>돌아다니기</span>
@@ -230,28 +289,41 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
           >
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M11 17l-5-5 5-5" /><path d="M18 17l-5-5 5-5" /></svg>
           </button>
+          <button
+            type="button"
+            className={styles.btn}
+            aria-label="새 대화 시작"
+            title="새 대화 시작(지금까지의 대화가 지워집니다)"
+            disabled={messages.length === 0 && !pending}
+            onClick={resetChat}
+          >
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+          </button>
           <button type="button" className={styles.btn} aria-label="에이전트 닫기" onClick={onClose}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
 
         {siteContext && (
-          <div className={styles.contextBar} role="note" aria-label="선택된 사업장 맥락">
+          <div className={styles.contextBar} role="note" aria-label="선택된 사업장 맥락" title="질문에 굴뚝 이름이 없으면 이 굴뚝을 봅니다. 다른 이름을 말하면 그쪽을 봅니다.">
             <strong>{siteContext.siteName}</strong>
             <span>{siteContext.summary}</span>
+            <em className={styles.contextHint}>이름 없이 물으면 이 굴뚝 기준</em>
           </div>
         )}
 
-        <div ref={logRef} className={styles.log} role="log" aria-live="polite">
+        <div ref={logRef} className={styles.log} role="log" aria-live="polite" onScroll={onLogScroll}>
           <div className={styles.inner}>
             {messages.length === 0 && (
               <div className={styles.welcome}>
                 <img src="/mascot.png" alt="" width={96} height={108} />
                 <h3>무엇을 확인할까요?</h3>
                 <p>
-                  {isPreviewMode() // PREVIEW-ONLY
-                    ? "미리보기에서는 사용할 수 없음 — 연결된 운영 환경에서 AI에게 질문할 수 있습니다." // PREVIEW-ONLY
-                    : "굴뚝 이름, 물질, 기간을 말씀해 주세요.\n지금은 화면 틀만 보여 드리는 미리보기입니다."}
+                  {CARD_URL
+                    ? "굴뚝 이름, 물질, 기간을 말씀해 주세요."
+                    : isPreviewMode() // PREVIEW-ONLY
+                      ? "미리보기에서는 사용할 수 없음 — 연결된 운영 환경에서 AI에게 질문할 수 있습니다." // PREVIEW-ONLY
+                      : "굴뚝 이름, 물질, 기간을 말씀해 주세요.\n지금은 화면 틀만 보여 드리는 미리보기입니다."}
                 </p>
                 <div className={styles.chips}>
                   {STARTERS.map((s) => (
@@ -263,13 +335,64 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
               </div>
             )}
             {messages.map((m) => (
-              <div key={m.id} className={`${styles.msg} ${m.who === "user" ? styles.user : `${styles.agent} ${styles.notice}`}`}>
-                <p>{m.text}</p>
-                {m.who === "agent" && <small>화면 틀 미리보기입니다. 입력한 내용은 어디로도 전송되지 않습니다.</small>}
+              <div
+                key={m.id}
+                ref={(el) => { if (el) msgRefs.current.set(m.id, el); else msgRefs.current.delete(m.id); }}
+                className={`${styles.msg} ${m.who === "user" ? styles.user : `${styles.agent} ${styles.notice}`}`}
+              >
+                <Reveal id={m.id} text={m.text} animate={m.who === "agent" && !!m.live} pre={!!m.live} onProgress={follow}>
+                {m.engine === "law_search" && m.result?.status === "ok" && <small>문서를 찾은 뒤 AI가 요약한 답입니다. 아래 원문 인용으로 확인해 주십시오.</small>}
+                {m.result?.tool === "period_report" && m.result.status === "ok" && (
+                  <div className={styles.chips}>
+                    <button type="button" className={styles.chip} onClick={() => void downloadCsv(m.result!, CARD_URL, agentHeaders())}>CSV로 받기</button>
+                    <button type="button" className={styles.chip} onClick={() => void printReport(m.result!)}>PDF로 받기</button>
+                  </div>
+                )}
+                {m.details?.length ? (
+                  <details className={styles.more}>
+                    <summary>자세히 보기</summary>
+                    <p>{m.details.join("\n")}</p>
+                    {m.result && <ToolTable result={m.result} />}
+                  </details>
+                ) : (
+                  m.result && <ToolTable result={m.result} />
+                )}
+                {m.extra?.map((r, i) => <ToolTable key={i} result={r} />)}
+                {m.form && (
+                  <div className={styles.chips}>
+                    <button type="button" className={styles.chip} onClick={() => openForm(m.form!.card, m.form!.args)}>폼 다시 열기</button>
+                  </div>
+                )}
+                {m.pick && (
+                  <div className={styles.chips}>
+                    {m.pick.options.map((o) => (
+                      <button key={o.id} type="button" className={styles.chip} onClick={() => pickTarget(m.pick as NonNullable<typeof m.pick>, o)}>{o.label}</button>
+                    ))}
+                  </div>
+                )}
+                {m.plan && !m.result && (
+                  <details>
+                    <summary>만든 요청 계획 보기</summary>
+                    <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{JSON.stringify(m.plan, null, 2)}</pre>
+                  </details>
+                )}
+                {m.path && <PathView steps={m.path} />}
+                {m.who === "agent" && !m.live && !m.plan && <small>화면 틀 미리보기입니다. 입력한 내용은 어디로도 전송되지 않습니다.</small>}
+                </Reveal>
               </div>
             ))}
+            {pending && (
+              <div className={`${styles.msg} ${styles.agent}`} role="status">
+                <p>생각중 <Spinner /></p>
+              </div>
+            )}
           </div>
         </div>
+
+        <CardLauncher
+          picked={selSite || selCode ? { siteId: selSite ?? null, stackCode: selCode ?? null } : null}
+          onRun={(summary, plan) => postPlan(summary, plan)}
+        />
 
         <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <div className={styles.composerRow}>
@@ -284,11 +407,11 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
               onChange={(e) => { setText(e.target.value); requestAnimationFrame(grow); }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
             />
-            <button type="submit" className={`${styles.btn} ${styles.send}`} aria-label="보내기">
+            <button type="submit" className={`${styles.btn} ${styles.send}`} aria-label="보내기" disabled={!!CARD_URL && pending}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
             </button>
           </div>
-          <p className={styles.foot}>모델이 연결되기 전이라 답변은 만들어지지 않습니다.</p>
+          {!CARD_URL && <p className={styles.foot}>모델이 연결되기 전이라 답변은 만들어지지 않습니다.</p>}
         </form>
 
         {active && G.EDGES.map((edge) => {
@@ -311,6 +434,43 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
           );
         })}
       </section>
+    </>
+  );
+}
+
+/** 이미 차례로 보여 준 답(창을 닫았다 열어도 다시 흘리지 않는다). 새 대화면 비운다. */
+const revealed = new Set<number>();
+/** 시험·'동작 줄이기' 설정에서는 바로 다 보여 준다 */
+const canAnimate = () =>
+  import.meta.env.MODE !== "test" && !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
+
+/**
+ * 답을 한 번에 내지 않고 차례로 보여 준다: 글은 낱말 단위로 약 1초 안에 흘리고, 다 나온 뒤 표·버튼을 띄운다.
+ * 서버 응답은 이미 다 와 있다(화면 효과). 처음 보는 새 답에만 쓰고, 지난 답은 그대로 보여 준다.
+ */
+function Reveal({ id, text, animate, pre, onProgress, children }: { id: number; text?: string; animate: boolean; pre: boolean; onProgress: () => void; children: ReactNode }) {
+  const words = (text ?? "").split(/(\s+)/);
+  const instant = !animate || revealed.has(id) || !canAnimate();
+  const [n, setN] = useState(instant ? words.length : 0);
+  useEffect(() => {
+    if (instant) { revealed.add(id); return; }
+    const step = Math.max(1, Math.ceil(words.length / 40)); // 길어도 약 40번(1초)에 끝난다
+    let i = 0;
+    const timer = window.setInterval(() => {
+      i = Math.min(words.length, i + step);
+      setN(i);
+      onProgress();
+      if (i >= words.length) { window.clearInterval(timer); revealed.add(id); }
+    }, 25);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+  const done = n >= words.length;
+  useEffect(() => { if (done) onProgress(); }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <>
+      {text && <p style={pre ? { whiteSpace: "pre-wrap" } : undefined} aria-busy={!done}>{done ? text : words.slice(0, n).join("")}</p>}
+      {done && <div className={instant ? undefined : styles.rise}>{children}</div>}
     </>
   );
 }

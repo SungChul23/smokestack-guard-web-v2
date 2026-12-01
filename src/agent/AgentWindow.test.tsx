@@ -31,10 +31,11 @@ beforeEach(() => { installMedia({ [WIDE_QUERY]: true }); });
 afterEach(() => vi.useRealTimers());
 
 describe("에이전트 창: 모양", () => {
-  it("대화 창이 열리고 제목·환영 문구·시작 질문·입력칸이 있다", () => {
+  it("대화 창이 열리고 환영 문구·시작 질문·입력칸이 있고 옛 제목·미연결 부제는 없다", () => {
     open();
     expect(dialog()).toBeInTheDocument();
-    expect(within(dialog()).getByText("에이전트")).toBeInTheDocument();
+    expect(within(dialog()).queryByText("에이전트")).toBeNull();
+    expect(within(dialog()).queryByText(/모델 미연결/)).toBeNull();
     expect(within(dialog()).getByText("무엇을 확인할까요?")).toBeInTheDocument();
     expect(within(dialog()).getAllByRole("button", { name: /굴뚝|초과|기준/ }).length).toBeGreaterThanOrEqual(3);
     expect(screen.getByLabelText("질문 입력")).toHaveFocus();

@@ -133,6 +133,18 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+.contextHint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 새 답의 표·버튼: 글이 다 나온 뒤 살짝 떠오른다 */
+.rise { animation: agentRise 0.28s ease-out both; }
+@keyframes agentRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
 
 /* 대화 영역 */
 .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px; }
@@ -265,3 +277,13 @@
 }
 
 @container (max-width: 380px) { .roamText { display: none; } }
+
+.path { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.path strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+.path ol { margin: 0; padding-left: 18px; }
+.path em { font-style: normal; color: var(--muted); }
+
+/* 운영 요약 리포트의 '자세히 보기'(섹션 전체 문장 + 표). 내려받기 전에는 짧은 요약만 펼쳐 둔다 */
+.more { margin-top: 6px; }
+.more summary { cursor: pointer; font-size: 13px; opacity: 0.85; }
+.more p { margin-top: 6px; }

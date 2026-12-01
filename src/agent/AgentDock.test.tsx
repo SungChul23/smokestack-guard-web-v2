@@ -164,6 +164,48 @@ describe("에이전트 열기: 한 번에 하나만", () => {
     render(<AgentDock />);
     await userEvent.click(openButton()!);
     expect(screen.getAllByRole("dialog")).toHaveLength(1);
-    expect(within(dialog()!).getByText("에이전트")).toBeInTheDocument();
+    expect(within(dialog()!).getByText("무엇을 확인할까요?")).toBeInTheDocument();
+  });
+});
+
+describe("에이전트 창: 닫기와 새 대화는 다르다", () => {
+  const ask = (text: string) => {
+    const input = screen.getByLabelText("질문 입력");
+    fireEvent.change(input, { target: { value: text } });
+    fireEvent.keyDown(input, { key: "Enter" });
+  };
+
+  it("닫았다 다시 열어도 이전 대화가 남는다", async () => {
+    render(<AgentDock />);
+    await userEvent.click(openButton()!);
+    ask("어제 NOx 평균은?");
+    expect(within(dialog()!).getByText("어제 NOx 평균은?")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "에이전트 닫기" }));
+    expect(dialog()).toBeNull();
+    await userEvent.click(openButton()!);
+    expect(within(dialog()!).getByText("어제 NOx 평균은?")).toBeInTheDocument();
+    expect(within(dialog()!).queryByText("무엇을 확인할까요?")).toBeNull();
+  });
+
+  it("새 대화 버튼을 누르면 대화가 지워지고 환영 문구로 돌아간다", async () => {
+    render(<AgentDock />);
+    await userEvent.click(openButton()!);
+    expect(screen.getByRole("button", { name: "새 대화 시작" })).toBeDisabled(); // 지울 대화가 없으면 막힘
+    ask("어제 NOx 평균은?");
+    const reset = screen.getByRole("button", { name: "새 대화 시작" });
+    expect(reset).toBeEnabled();
+    await userEvent.click(reset);
+    expect(within(dialog()!).queryByText("어제 NOx 평균은?")).toBeNull();
+    expect(within(dialog()!).getByText("무엇을 확인할까요?")).toBeInTheDocument();
+  });
+
+  it("새 대화 뒤에 닫았다 열어도 비어 있다", async () => {
+    render(<AgentDock />);
+    await userEvent.click(openButton()!);
+    ask("어제 NOx 평균은?");
+    await userEvent.click(screen.getByRole("button", { name: "새 대화 시작" }));
+    await userEvent.click(screen.getByRole("button", { name: "에이전트 닫기" }));
+    await userEvent.click(openButton()!);
+    expect(within(dialog()!).getByText("무엇을 확인할까요?")).toBeInTheDocument();
   });
 });
