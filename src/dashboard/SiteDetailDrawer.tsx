@@ -7,6 +7,9 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { formatSlot, siteStateAt, type DayData, type Site } from "../data/model";
 import { labelOf } from "../logic/status";
 import { isPreviewMode } from "../preview/mode"; // PREVIEW-ONLY
+import { DRAWER_ACTIONS } from "../agent/cards/catalog";
+import { planFromPreset } from "../agent/cards/plan";
+import { postPlan } from "../agent/chatStore";
 import { useSelection } from "../state/selection";
 import { CloseIcon } from "./icons";
 import LevelMark from "./LevelMark";
@@ -45,12 +48,14 @@ interface Props {
   site: Site;
   sites: ReadonlyArray<Site>;
   day: DayData;
+  /** 추세 그래프에만 쓰는 시계열(굴뚝의 쌓인 이력을 붙인 것). 없으면 day */
+  chartDay?: DayData;
   slot: number;
   onClose: () => void;
   onAskAi?: (ctx: SiteAiContext) => void;
 }
 
-export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAskAi }: Props) {
+export default function SiteDetailDrawer({ site, sites, day, chartDay, slot, onClose, onAskAi }: Props) {
   const openTabs = useSelection((s) => s.openTabs);
   const selectSite = useSelection((s) => s.selectSite);
   const selectStack = useSelection((s) => s.selectStack);
@@ -123,11 +128,18 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
   const aiSummary = `${site.name} (${shortRegion(site)}) · 굴뚝 ${activeStack ?? "—"} · ${levelText}${
     detail.ratio !== null ? ` (${worstPollutantText} ${worstRatioText})` : ""
   }`;
-  const aiStarters = [
-    `${site.name} 최근 6시간 추세를 요약해 줘`,
-    `굴뚝 ${activeStack ?? "1"} ${worstPollutantText || "NOx"} 상승 원인 점검 항목은?`,
-    `${shortRegion(site)} 인근 사업장 현황과 비교해 줘`,
-  ];
+  // 빠른 질문은 카드로 바로 실행한다(모델 호출 없음). 이 사업장·굴뚝을 지도 선택처럼 넘긴다.
+  const picked = { siteId: site.id, stackCode: activeStack ? String(activeStack) : null };
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const runQuick = (id: string) => {
+    const action = DRAWER_ACTIONS.find((a) => a.id === id);
+    if (!action) return;
+    const made = planFromPreset(action, picked);
+    if ("error" in made) { setQuickError(made.error); return; }
+    setQuickError(null);
+    triggerAi(); // 에이전트 창을 연다
+    postPlan(`${made.summary} — ${site.name}${picked.stackCode ? ` 굴뚝 ${picked.stackCode}` : ""}`, made.plan);
+  };
 
   const triggerAi = (prompt?: string) => {
     onAskAi?.({
@@ -320,7 +332,7 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
         {tab === "trend" && (
           <TrendChart
             site={site}
-            day={day}
+            day={chartDay ?? day}
             hideHeader
             animateKey={`${site.id}:${tab}`}
           />
@@ -415,16 +427,19 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
 
             <div className={styles.aiStarters}>
               <span className={styles.kpiLabel}>빠른 질문</span>
-              {aiStarters.map((q) => (
+              {DRAWER_ACTIONS.map((a) => (
                 <button
-                  key={q}
+                  key={a.id}
                   type="button"
                   className={styles.aiStarterBtn}
-                  onClick={() => triggerAi(q)}
+                  disabled={a.needs === "picked" && !picked.stackCode}
+                  title={a.needs === "picked" && !picked.stackCode ? "굴뚝을 먼저 고르십시오." : undefined}
+                  onClick={() => runQuick(a.id)}
                 >
-                  {q}
+                  {a.title}
                 </button>
               ))}
+              {quickError && <small role="alert">{quickError}</small>}
             </div>
 
             <button type="button" className={styles.aiOpenBtn} onClick={() => triggerAi()}>
