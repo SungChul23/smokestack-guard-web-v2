@@ -46,10 +46,11 @@ const KIND_NAME: Record<string, string> = { regex: "정규식", guardrail: "가�
 /** 답을 내기까지 통과한 단계. 정규식 흐름을 손볼 때 어디서 갈렸는지 보려고 답 아래에 그대로 보여 준다. */
 function PathView({ steps }: { steps: Step[] }) {
   if (!steps.length) return null;
-  const bedrock = steps.some((s) => s.kind === "bedrock");
+  // Bedrock 모델 호출 수(도구 고르기·법령 요약·연결 요약 단계). 토큰 합은 마지막 '요약' 단계에 있다
+  const bedrock = steps.filter((s) => s.kind === "bedrock").length;
   return (
     <div className={styles.path} aria-label="통과한 단계">
-      <strong>입력 → 흐름 → 출력{bedrock ? " · Bedrock 호출됨" : " · Bedrock 호출 없음"}</strong>
+      <strong>입력 → 흐름 → 출력{bedrock ? ` · Bedrock ${bedrock}회 호출` : " · Bedrock 호출 없음"}</strong>
       <ol>
         {steps.map((s, i) => (
           <li key={i}>
