@@ -14,3 +14,6 @@ public/map-data/contours/
 .env.local
 .env*.local
 *.tsbuildinfo
+
+# 리포트 PDF 검증 결과(scripts/report-pdf-check)
+.report-pdf-check/

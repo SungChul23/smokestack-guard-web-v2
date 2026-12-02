@@ -98,10 +98,14 @@ describe("인쇄 문서(개선안)", () => {
     const { html, bodyPages } = reportHtml(one);
     expect(bodyPages).toBe(1);
     expect(html).toContain("단일 굴뚝");
-    expect(html.match(/<svg viewBox="0 0 680 128"/g)).toHaveLength(2);
+    expect(html.match(/<svg viewBox="0 0 680 124"/g)).toHaveLength(2);
     expect(html).toContain("<h3>구간별 최고값</h3>");
     expect(html).toContain('fill="url(#hatch)"'); // 값 없는 구간은 빗금
     expect(html).toContain('class="pk bad">120%</text>');
+  });
+
+  it("글꼴은 Pretendard를 먼저 쓴다", () => {
+    expect(reportHtml(result([hot])).html).toContain("font-family:'Pretendard'");
   });
 
   it("여러 날은 날짜별 점 그래프와 날짜 범위 머리", () => {
@@ -113,5 +117,80 @@ describe("인쇄 문서(개선안)", () => {
     expect(html).toContain("기간 운영 요약");
     expect(html).toContain(">11/05</text>");
     expect(html).toContain("날짜별 추이(그날 최고)");
+  });
+});
+
+describe("AI 요약·예측 자리(개선안 2차)", () => {
+  const many = (n: number) => Array.from({ length: n }, (_, k) => row(`사업장${k}`, 1));
+  const okAi = (keys: string[], extra: Record<string, unknown> = {}) => ({
+    status: "ok", summary: "오늘 초과는 한 곳이었습니다. 내일 오후 질소산화물이 높아질 수 있습니다.", model: "시험 모델 v1",
+    generated_at: "2026-11-12T11:40", basis_at: "2026-11-12T11:30", target: "",
+    forecasts: Object.fromEntries(keys.map((k, i) => [k, { prob: [0.76, 0.42, 0.1][i % 3], peak_pct: 112, window: "13:00~16:00", reason: "어제 같은 시각 최고치" }])),
+    ...extra,
+  });
+
+  it("연결 전에는 한 줄 '준비 중'만 두고 높이 공식은 그대로다(쪽 나눔 영향 없음)", () => {
+    const { html } = reportHtml(result(many(4)));
+    expect(html).toContain('<div class="ai off"><span class="ai-tag">AI</span> AI 요약·예측은 준비 중입니다.');
+    expect(html).toContain('<tr style="height:40px">'); // 330/4 → 40(상한)
+    expect(html).not.toContain("E. AI 요약·예측");
+    expect(html).toContain("모든 숫자와 문장은 측정 자료에서 코드로 만들었습니다.");
+  });
+
+  it("실패면 사유와 함께 한 줄로 알리고 숫자는 그대로 낸다", () => {
+    const { html } = reportHtml(result(many(4)), { ai: { status: "failed", error: "시간 초과" } });
+    expect(html).toContain("AI 요약·예측을 만들지 못했습니다(시간 초과)");
+    expect(html).toContain("숫자·표·그래프는 측정 자료에서 정상적으로 만들었습니다.");
+  });
+
+  it("내용이 들어오면 AI 상자·위험 등급 개수·그래프 행 예측·부록 E, 같은 쪽 수를 지키려고 높이를 줄인다", () => {
+    const rows = many(4);
+    const { html, bodyPages } = reportHtml(result(rows), { ai: okAi(rows.map((r) => String(r.stack_key))) });
+    expect(bodyPages).toBe(2);
+    expect(html).toContain('<span class="ai-tag">AI 요약</span>');
+    expect(html).toContain("AI가 쓴 해석입니다. 숫자는 표·그래프가 기준입니다.");
+    expect(html).toContain('<span class="chip bad">높음</span>76%');
+    expect(html.match(/<div class="rs fc">AI 예측/g)).toHaveLength(4);
+    expect(html).toContain("E. AI 요약·예측 (전문)");
+    expect(html).toContain('<tr style="height:40px">'); // 280/4 = 70 → 상한 40(4곳은 그대로)
+    expect(html).toContain('class="rc wide"');
+    expect(html).toContain('숫자·표·그래프는 코드가 만들고 "AI" 표시 글만 AI가 씀.'); // AI가 켜지면 '기준과 한계'는 2장째 아래 압축판
+    const ten = many(10);
+    expect(reportHtml(result(ten), { ai: okAi(ten.map((r) => String(r.stack_key))) }).html).toContain('<tr style="height:28px">'); // 280/10
+    expect(reportHtml(result(ten)).html).toContain('<tr style="height:33px">'); // 330/10
+  });
+
+  it("위험 등급은 코드가 확률로 정하고, 예측이 없는 굴뚝·오래된 자료를 표시한다", () => {
+    const rows = many(4);
+    const ai = okAi([String(rows[0].stack_key)], { basis_at: "2026-11-12T05:30" });
+    const { html } = reportHtml(result(rows), { ai });
+    expect(html).toContain("오래된 자료(~11-12 05:30)");
+    expect(html).toContain('<span class="muted">예측 없음 3</span>');
+    expect(html.match(/<div class="rs fc">AI 예측 없음<\/div>/g)).toHaveLength(3);
+  });
+
+  it("AI 글도 이스케이프하고 마크다운·제어 문자를 지운다", () => {
+    const rows = many(2);
+    const ai = okAi([], { summary: "## 제목\n- **<script>위험</script>** 굴뚝\u0007 있음" });
+    const { html } = reportHtml(result(rows), { ai });
+    expect(html).not.toContain("<script>위험");
+    expect(html).toContain("&lt;script&gt;위험&lt;/script&gt; 굴뚝 있음.");
+    expect(html).not.toContain("## 제목");
+  });
+});
+
+describe("AI 입력 정리(normalizeAi)", () => {
+  it("범위 밖 숫자는 자르고, 모르는 상태·빈 응답은 실패로 바꾼다", async () => {
+    const { normalizeAi, riskOf, cutText } = await import("./reportAi");
+    const a = normalizeAi({ status: "ok", summary: "요약", forecasts: { k: { prob: 1.7, peak_pct: -5, window: "x".repeat(60), reason: "r" } } });
+    expect(a.forecasts.k.prob).toBe(1);
+    expect(a.forecasts.k.peak_pct).toBe(0);
+    expect(a.forecasts.k.window.length).toBeLessThanOrEqual(24);
+    expect(normalizeAi({ status: "weird" }).status).toBe("failed");
+    expect(normalizeAi({ status: "ok" })).toMatchObject({ status: "failed", error: "빈 응답" });
+    expect(normalizeAi(null).status).toBe("off");
+    expect([0.6, 0.3, 0.29].map((p) => riskOf({ prob: p, peak_pct: null, window: "", reason: "" }))).toEqual(["높음", "보통", "낮음"]);
+    expect(riskOf({ prob: null, peak_pct: null, window: "", reason: "" })).toBe("판단 불가");
+    expect(cutText("가나다. 라마바사아자차카.", 8)).toEqual(["가나다.", true]);
   });
 });
