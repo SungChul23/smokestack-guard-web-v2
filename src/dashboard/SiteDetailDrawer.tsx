@@ -7,7 +7,7 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { formatSlot, siteStateAt, type DayData, type Site } from "../data/model";
 import { labelOf } from "../logic/status";
 import { isPreviewMode } from "../preview/mode"; // PREVIEW-ONLY
-import { DRAWER_ACTIONS } from "../agent/cards/catalog";
+import { drawerCardOf, stackStateOf } from "../agent/starters";
 import { planFromPreset } from "../agent/cards/plan";
 import { postPlan } from "../agent/chatStore";
 import { useSelection } from "../state/selection";
@@ -128,17 +128,19 @@ export default function SiteDetailDrawer({ site, sites, day, chartDay, slot, onC
   const aiSummary = `${site.name} (${shortRegion(site)}) · 굴뚝 ${activeStack ?? "—"} · ${levelText}${
     detail.ratio !== null ? ` (${worstPollutantText} ${worstRatioText})` : ""
   }`;
-  // 빠른 질문은 카드로 바로 실행한다(모델 호출 없음). 이 사업장·굴뚝을 지도 선택처럼 넘긴다.
+  // 서랍 카드 1장(카드노출_추천방향 3장): 이 굴뚝 상태가 초과·근접이면 '언제부터 올랐나', 값이 끊겼으면 '언제부터 끊겼나', 정상이면 없음.
+  // 카드로 바로 실행한다(모델 호출 없음). 한 장 요약은 서랍 자체가 보여 주므로 두지 않는다.
   const picked = { siteId: site.id, stackCode: activeStack ? String(activeStack) : null };
+  const activeKey = site.stacks.find((s) => s.code === activeStack)?.key ?? null;
+  const drawerCard = drawerCardOf(stackStateOf(day, activeKey));
   const [quickError, setQuickError] = useState<string | null>(null);
-  const runQuick = (id: string) => {
-    const action = DRAWER_ACTIONS.find((a) => a.id === id);
-    if (!action) return;
-    const made = planFromPreset(action, picked);
+  const runDrawerCard = () => {
+    if (!drawerCard) return;
+    const made = planFromPreset(drawerCard, picked);
     if ("error" in made) { setQuickError(made.error); return; }
     setQuickError(null);
     triggerAi(); // 에이전트 창을 연다
-    postPlan(`${made.summary} — ${site.name}${picked.stackCode ? ` 굴뚝 ${picked.stackCode}` : ""}`, made.plan);
+    postPlan(`${made.summary} — ${site.name}${picked.stackCode ? ` 굴뚝 ${picked.stackCode}` : ""}`, made.plan, "drawer");
   };
 
   const triggerAi = (prompt?: string) => {
@@ -425,25 +427,16 @@ export default function SiteDetailDrawer({ site, sites, day, chartDay, slot, onC
               </div>
             )}
 
-            <div className={styles.aiStarters}>
-              <span className={styles.kpiLabel}>빠른 질문</span>
-              {DRAWER_ACTIONS.map((a) => (
-                <button
-                  key={a.id}
-                  type="button"
-                  className={styles.aiStarterBtn}
-                  disabled={a.needs === "picked" && !picked.stackCode}
-                  title={a.needs === "picked" && !picked.stackCode ? "굴뚝을 먼저 고르십시오." : undefined}
-                  onClick={() => runQuick(a.id)}
-                >
-                  {a.title}
-                </button>
-              ))}
-              {quickError && <small role="alert">{quickError}</small>}
-            </div>
+            {drawerCard && (
+              <button type="button" className={styles.aiStarterBtn} onClick={runDrawerCard} title={drawerCard.hint}>
+                <strong>{drawerCard.title}</strong>
+                {drawerCard.hint && <small> · {drawerCard.hint}</small>}
+              </button>
+            )}
+            {quickError && <small role="alert">{quickError}</small>}
 
             <button type="button" className={styles.aiOpenBtn} onClick={() => triggerAi()}>
-              이 사업장으로 AI 에이전트 창 열기
+              이 굴뚝으로 묻기 →
             </button>
           </div>
         )}

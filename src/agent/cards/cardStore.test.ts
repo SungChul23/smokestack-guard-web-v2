@@ -43,6 +43,28 @@ describe("카드 요청 보내기(postPlan)", () => {
     expect(useChat.getState().pending).toBe(false);
   });
 
+  it("꼬리물기: 어디서 눌렀는지(source)와 이번 대화에서 본 계획 키(seen)를 보내고, 서버가 고른 다음 카드를 답에 싣는다", async () => {
+    const { postPlan, resetChat, seenPlans, useChat } = await load("http://card.test");
+    const result = { tool: "attention", status: "ok", title: "t", columns: [], rows: [], summary: {}, meta: {}, notices: [] };
+    const next = { title: "가 굴뚝 1 24시간 추이", reason: "언제부터 올랐는지", plan: { card: "trend", args: { scope: "stack_selected", target: "S1:1" } }, key: "k2" };
+    vi.mocked(fetch)
+      .mockReturnValueOnce(ok({ result, text: "1곳", plan_key: "k1", next }) as never)
+      .mockReturnValueOnce(ok({ result, text: "추이", plan_key: "k2", next: null }) as never);
+    postPlan("지금 초과", plan, "starter");
+    await flush();
+    const body1 = JSON.parse(String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body));
+    expect(body1).toMatchObject({ source: "starter", seen: [] });
+    expect(lastMsg(useChat.getState().messages).next).toEqual(next);
+    postPlan(next.title, { ...plan, card: "trend", args: next.plan.args }, "next");
+    await flush();
+    const body2 = JSON.parse(String((vi.mocked(fetch).mock.calls[1][1] as RequestInit).body));
+    expect(body2).toMatchObject({ source: "next", seen: ["k1"] });
+    expect(seenPlans()).toEqual(["k1", "k2"]);
+    expect(lastMsg(useChat.getState().messages).next).toBeUndefined();
+    resetChat();
+    expect(seenPlans()).toEqual([]); // 새 대화에서 비운다
+  });
+
   it("이름이 모호하면 후보를 고르게 하고, 고르면 같은 계획에 target을 넣어 다시 보낸다", async () => {
     const { postPlan, pickTarget, useChat } = await load("http://card.test");
     const needs = { tool: "value", status: "needs_input", title: "", columns: [], rows: [], summary: {}, meta: {}, notices: [], needs: { slot: "target", message: "어느 굴뚝입니까?", options: [{ id: "S1:1", label: "굴뚝 1" }, { id: "S1:2", label: "굴뚝 2" }] } };
@@ -150,13 +172,14 @@ describe("자유 입력(askServer → /agent/ask)", () => {
     expect(useChat.getState().messages.filter((m) => m.who === "user")).toHaveLength(2);
   });
 
-  it("서버가 폼으로 받겠다고 하면 카드 폼을 미리 채워 열라고 요청하고, 다시 열 수 있게 남긴다", async () => {
+  it("서버가 폼으로 받겠다고 하면 답 말풍선에 폼을 남기고, 아래 카드 영역은 열지 않는다", async () => {
     const { sendMessage, useChat } = await load("http://card.test");
     vi.mocked(fetch).mockReturnValueOnce(ok(reply({ status: "form", text: "아래 폼에서 대상을 골라 주십시오.", results: [], plan: null, form: { card: "value", args: { pollutant: "sox" }, missing: ["name"], message: "m" } })) as never);
     sendMessage("이 굴뚝 SOx", { stackId: null, siteId: null });
     await flush();
-    expect(useChat.getState().formRequest).toMatchObject({ card: "value", args: { pollutant: "sox" } });
-    expect(lastMsg(useChat.getState().messages).form?.card).toBe("value");
+    expect(useChat.getState().formRequest).toBeUndefined();
+    expect(useChat.getState().cardsOpen).toBe(false);
+    expect(lastMsg(useChat.getState().messages).form).toEqual({ card: "value", args: { pollutant: "sox" }, missing: ["name"] });
   });
 
   it("가드가 막은 답과 서버 오류는 문장으로 보여 준다", async () => {

@@ -59,6 +59,16 @@ describe("폼 규칙", () => {
     expect(initForm(card("value"), null).sources.scope).toBe("default");
   });
 
+  it("기본이 전국인 카드도 지도에서 고른 것이 있으면 그 범위로 열린다(서랍에서 열었는데 전국으로 고정되지 않게)", () => {
+    const site = { siteId: "s1", stackCode: null };
+    expect(initForm(card("attention"), site).values.scope).toBe("site_selected"); // 사업장만 고름
+    expect(initForm(card("attention"), site).sources.scope).toBe("screen");
+    expect(initForm(card("attention"), picked).values.scope).toBe("site_selected"); // 굴뚝을 골랐지만 이 카드는 사업장 범위까지만 받는다
+    expect(initForm(card("exceed"), picked).values.scope).toBe("stack_selected"); // 굴뚝 범위를 받는 카드는 굴뚝으로
+    expect(initForm(card("attention"), null).values.scope).toBe("national"); // 고른 것이 없으면 전국 그대로
+    expect(card("attention").slots.find((s) => s.slot === "scope")?.only).toContain("national"); // 전국은 선택지에 남는다
+  });
+
   it("'선택한 굴뚝'을 골랐는데 선택이 없으면 막는다", () => {
     let f = initForm(card("value"), null);
     f = setValue(f, "scope", "stack_selected");
@@ -163,31 +173,42 @@ describe("요청 계획", () => {
   });
 });
 
-describe("바로 보기(프리셋)", () => {
-  it("모든 프리셋이 존재하는 카드를 가리키고, 지도 선택이 있으면 검증을 통과한다", async () => {
-    const { PRESETS } = await import("./catalog");
+describe("첫 화면 카드 후보·서랍 카드", () => {
+  it("모든 후보와 서랍 카드가 존재하는 카드를 가리키고, 지도 선택이 있으면 검증을 통과한다", async () => {
+    const { DRAWER_CARDS, STARTERS } = await import("./catalog");
     const { planFromPreset } = await import("./plan");
-    for (const p of PRESETS) {
+    for (const p of [...STARTERS, ...Object.values(DRAWER_CARDS)]) {
+      if (!p) continue;
       const made = planFromPreset(p, picked);
       expect("error" in made, `${p.id}: ${"error" in made ? made.error : ""}`).toBe(false);
       if ("plan" in made) expect(made.plan.card).toBe(p.card);
     }
   });
 
-  it("지도 선택이 필요한 프리셋은 선택이 없으면 이유를 돌려준다", async () => {
-    const { PRESETS } = await import("./catalog");
+  it("굴뚝을 고른 상황의 후보는 선택이 없으면 이유를 돌려준다", async () => {
+    const { STARTERS } = await import("./catalog");
     const { planFromPreset } = await import("./plan");
-    const needs = PRESETS.filter((p) => p.needs === "picked");
+    const needs = STARTERS.filter((p) => p.when?.picked === true && String(p.args.scope).endsWith("_selected"));
     expect(needs.length).toBeGreaterThan(0);
     for (const p of needs) expect("error" in planFromPreset(p, null)).toBe(true);
   });
 
-  it("프리셋의 칸 값은 출처가 '바로 보기'다", async () => {
-    const { PRESETS } = await import("./catalog");
+  it("후보의 칸 값은 출처가 '바로 보기'다", async () => {
+    const { STARTERS } = await import("./catalog");
     const { planFromPreset } = await import("./plan");
-    const made = planFromPreset(PRESETS.find((p) => p.id === "p_exceed_today")!, null);
+    const made = planFromPreset(STARTERS.find((p) => p.id === "s_exceed_now")!, null);
     expect("plan" in made && made.plan.sources.condition).toBe("preset");
-    expect("plan" in made && made.plan.args).toMatchObject({ scope: "national", condition: "exceed", period: "today" });
+    expect("plan" in made && made.plan.args).toMatchObject({ scope: "national", condition: "exceed", period: "latest" });
+  });
+});
+
+describe("planFromServer(꼬리물기 계획)", () => {
+  it("서버가 만든 칸을 그대로 쓰고 지도 선택으로 대상을 바꾸지 않는다", async () => {
+    const { planFromServer } = await import("./plan");
+    const plan = planFromServer({ card: "trend", args: { scope: "stack_selected", target: "S9:3", period: "h24" } });
+    expect(plan?.args).toEqual({ scope: "stack_selected", target: "S9:3", period: "h24" });
+    expect(plan?.engine).toBe("db");
+    expect(planFromServer({ card: "nope", args: {} })).toBeNull();
   });
 });
 

@@ -13,10 +13,14 @@ import { useSelection } from "../state/selection";
 import CardLauncher from "./cards/CardLauncher";
 import ToolTable from "./cards/ToolTable";
 import { downloadCsv, printReport } from "./reportExport";
-import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, resetChat, sendMessage, useChat, type Step } from "./chatStore";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, resetChat, sendMessage, showCards, useChat, type NextCard, type Step } from "./chatStore";
+import InlineForm from "./cards/InlineForm";
+import { planFromPreset, planFromServer, type Picked } from "./cards/plan";
+import { chooseStarters, useScene } from "./starters";
 import styles from "./AgentWindow.module.css";
 
-const STARTERS = ["선택한 굴뚝의 어제 NOx 평균은?", "오늘 초과한 굴뚝을 알려줘", "기준을 넘으면 어떤 절차가 진행돼?"];
+/** 입력창 안내 문구: 예시 질문을 돌려 가며 보여 준다(무엇을 물을 수 있는지 알리는 도움말 역할) */
+const PLACEHOLDERS = ["예: 포스코 광양제철소 92번 굴뚝 어제 최댓값", "예: 이 굴뚝 지금 값", "예: 경기 지역 지금 초과한 곳", "예: 정도검사는 얼마나 자주 받나", "예: 어제 운영 요약 보고"];
 const STEP = 16, BIG_STEP = 64;
 
 const vp = (): G.Viewport => ({
@@ -222,6 +226,25 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   selRef.current = selSite && shownCode ? `${selSite}:${shownCode}` : null;
   // 대화 상태는 chatStore에 있어서 창을 닫아도 남는다. 지우려면 머리의 "새 대화" 버튼(resetChat).
   const ctx = () => ({ stackId: selRef.current, siteId: selSiteRef.current });
+  const picked: Picked | null = selSite || selCode ? { siteId: selSite ?? null, stackCode: shownCode ?? null } : null;
+  // 첫 화면 카드 3장: 대시보드가 채워 둔 지금 상황(고른 굴뚝 상태·지도로 센 숫자·즐겨찾기)과 브라우저 시각으로 고른다
+  const scene = useScene();
+  const starters = chooseStarters(scene, new Date().getHours());
+  const [starterError, setStarterError] = useState<string | null>(null);
+  // 입력창 안내 문구를 몇 초마다 바꾼다(입력 중에는 보이지 않는다)
+  const [ph, setPh] = useState(0);
+  useEffect(() => {
+    const id = window.setInterval(() => setPh((i) => (i + 1) % PLACEHOLDERS.length), 4500);
+    return () => window.clearInterval(id);
+  }, []);
+  // '다르게 묻기': 폼을 띄운 답 바로 앞의 내 질문을 입력칸에 되돌린다(값을 고치지 않고 다시 묻는다)
+  const rephrase = (agentMsgId: number) => {
+    const i = messages.findIndex((x) => x.id === agentMsgId);
+    const q = [...messages.slice(0, i)].reverse().find((x) => x.who === "user");
+    if (q?.text) setText(q.text);
+    inputRef.current?.focus();
+    requestAnimationFrame(grow);
+  };
   const submit = () => {
     const value = text.trim();
     if (!value || (CARD_URL && pending)) return; // 답이 오기 전에는 다음 질문을 받지 않는다
@@ -293,11 +316,12 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
             type="button"
             className={styles.btn}
             aria-label="새 대화 시작"
-            title="새 대화 시작(지금까지의 대화가 지워집니다)"
+            title="새 대화: 화면에서 지우고 새로 시작합니다. 이전 대화는 서버에 보존 기간(1달) 동안 남습니다."
             disabled={messages.length === 0 && !pending}
             onClick={resetChat}
           >
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7" /><path d="M3 4v5h5" /></svg>
+            {/* 새 글(종이+연필) 모양: 새로고침(↻)과 헷갈리지 않게. 새로고침은 대화를 이어 가고, 이 버튼은 새로 시작한다(spec 323) */}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" /></svg>
           </button>
           <button type="button" className={styles.btn} aria-label="에이전트 닫기" onClick={onClose}>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
@@ -325,13 +349,29 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                       ? "미리보기에서는 사용할 수 없음 — 연결된 운영 환경에서 AI에게 질문할 수 있습니다." // PREVIEW-ONLY
                       : "굴뚝 이름, 물질, 기간을 말씀해 주세요.\n지금은 화면 틀만 보여 드리는 미리보기입니다."}
                 </p>
-                <div className={styles.chips}>
-                  {STARTERS.map((s) => (
-                    <button key={s} type="button" className={styles.chip} onClick={() => { setText(s); inputRef.current?.focus(); requestAnimationFrame(grow); }}>
-                      {s}
+                <div className={styles.starters} role="group" aria-label="지금 볼 만한 것">
+                  {starters.map(({ def, count }) => (
+                    <button
+                      key={def.id}
+                      type="button"
+                      className={styles.starter}
+                      onClick={() => {
+                        const made = planFromPreset(def, picked);
+                        if ("error" in made) { setStarterError(made.error); return; }
+                        setStarterError(null);
+                        postPlan(count !== null ? `${def.title} · 굴뚝 ${count}개` : def.title, made.plan, "starter");
+                      }}
+                    >
+                      <span className={styles.starterText}>
+                        {/* 숫자는 굴뚝 단위·NOx·가장 최근 값(실행 결과와 같은 정의). 지도 위 단계 카드는 사업장 단위라 단위를 적는다 */}
+                        <strong>{def.title}{count !== null && <> · <b className={styles.starterCount}>굴뚝 {count}개</b></>}</strong>
+                        {def.hint && <small>{def.hint}</small>}
+                      </span>
+                      <span aria-hidden="true" className={styles.starterArrow}>›</span>
                     </button>
                   ))}
                 </div>
+                {starterError && <p className={styles.starterError} role="alert">{starterError}</p>}
               </div>
             )}
             {messages.map((m) => (
@@ -340,7 +380,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 ref={(el) => { if (el) msgRefs.current.set(m.id, el); else msgRefs.current.delete(m.id); }}
                 className={`${styles.msg} ${m.who === "user" ? styles.user : `${styles.agent} ${styles.notice}`}`}
               >
-                <Reveal id={m.id} text={m.text} animate={m.who === "agent" && !!m.live} pre={!!m.live} onProgress={follow}>
+                <Reveal id={m.id} text={m.text} animate={m.who === "agent" && !!m.live && !m.restored} pre={!!m.live} onProgress={follow}>
                 {m.engine === "law_search" && m.result?.status === "ok" && <small>문서를 찾은 뒤 AI가 요약한 답입니다. 아래 원문 인용으로 확인해 주십시오.</small>}
                 {m.result?.tool === "period_report" && m.result.status === "ok" && (
                   <div className={styles.chips}>
@@ -359,9 +399,14 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 )}
                 {m.extra?.map((r, i) => <ToolTable key={i} result={r} />)}
                 {m.form && (
-                  <div className={styles.chips}>
-                    <button type="button" className={styles.chip} onClick={() => openForm(m.form!.card, m.form!.args)}>폼 다시 열기</button>
-                  </div>
+                  <InlineForm
+                    card={m.form.card}
+                    args={m.form.args}
+                    missing={m.form.missing}
+                    picked={picked}
+                    onRun={(summary, plan) => postPlan(summary, plan, "model")}
+                    onRephrase={() => rephrase(m.id)}
+                  />
                 )}
                 {m.pick && (
                   <div className={styles.chips}>
@@ -378,6 +423,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 )}
                 {m.path && <PathView steps={m.path} />}
                 {m.who === "agent" && !m.live && !m.plan && <small>화면 틀 미리보기입니다. 입력한 내용은 어디로도 전송되지 않습니다.</small>}
+                {m.next && m.id === messages[messages.length - 1]?.id && !pending && <NextCardView next={m.next} />}
                 </Reveal>
               </div>
             ))}
@@ -390,19 +436,20 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
         </div>
 
         <CardLauncher
-          picked={selSite || selCode ? { siteId: selSite ?? null, stackCode: selCode ?? null } : null}
-          onRun={(summary, plan) => postPlan(summary, plan)}
+          picked={picked}
+          onRun={(summary, plan) => postPlan(summary, plan, "help")}
         />
 
         <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(); }}>
           <div className={styles.composerRow}>
+            <button type="button" className={`${styles.btn} ${styles.help}`} aria-label="무엇을 물어볼 수 있나요" title="무엇을 물어볼 수 있나요" onClick={() => showCards(!useChat.getState().cardsOpen)}>?</button>
             <label className={styles.sr} htmlFor="agent-window-input">질문 입력</label>
             <textarea
               ref={inputRef}
               id="agent-window-input"
               rows={1}
               maxLength={1000}
-              placeholder="질문을 입력하세요"
+              placeholder={PLACEHOLDERS[ph]}
               value={text}
               onChange={(e) => { setText(e.target.value); requestAnimationFrame(grow); }}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
@@ -444,33 +491,74 @@ const revealed = new Set<number>();
 const canAnimate = () =>
   import.meta.env.MODE !== "test" && !(typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
+/** 글을 흘리는 속도: 25ms마다 2글자 = 초당 약 80글자(길이와 관계없이 같은 속도). */
+const REVEAL_TICK_MS = 25;
+const REVEAL_CHARS_PER_TICK = 2;
+
 /**
- * 답을 한 번에 내지 않고 차례로 보여 준다: 글은 낱말 단위로 약 1초 안에 흘리고, 다 나온 뒤 표·버튼을 띄운다.
+ * 답을 한 번에 내지 않고 차례로 보여 준다: 글은 일정한 속도(초당 약 80글자)로 흘리고, 다 나온 뒤 표·버튼을 띄운다.
+ * 긴 답은 시간이 걸리므로 글을 누르면 바로 다 보여 준다.
  * 서버 응답은 이미 다 와 있다(화면 효과). 처음 보는 새 답에만 쓰고, 지난 답은 그대로 보여 준다.
  */
 function Reveal({ id, text, animate, pre, onProgress, children }: { id: number; text?: string; animate: boolean; pre: boolean; onProgress: () => void; children: ReactNode }) {
-  const words = (text ?? "").split(/(\s+)/);
+  const chars = Array.from(text ?? ""); // 글자(코드 포인트) 단위로 자른다
   const instant = !animate || revealed.has(id) || !canAnimate();
-  const [n, setN] = useState(instant ? words.length : 0);
+  const [n, setN] = useState(instant ? chars.length : 0);
+  const timer = useRef<number | null>(null);
+  const stop = () => { if (timer.current !== null) { window.clearInterval(timer.current); timer.current = null; } };
   useEffect(() => {
     if (instant) { revealed.add(id); return; }
-    const step = Math.max(1, Math.ceil(words.length / 40)); // 길어도 약 40번(1초)에 끝난다
     let i = 0;
-    const timer = window.setInterval(() => {
-      i = Math.min(words.length, i + step);
+    timer.current = window.setInterval(() => {
+      i = Math.min(chars.length, i + REVEAL_CHARS_PER_TICK);
       setN(i);
       onProgress();
-      if (i >= words.length) { window.clearInterval(timer); revealed.add(id); }
-    }, 25);
-    return () => window.clearInterval(timer);
+      if (i >= chars.length) { stop(); revealed.add(id); }
+    }, REVEAL_TICK_MS);
+    return stop;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
-  const done = n >= words.length;
+  const done = n >= chars.length;
+  const skip = () => { if (!done) { stop(); revealed.add(id); setN(chars.length); } };
   useEffect(() => { if (done) onProgress(); }, [done]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
     <>
-      {text && <p style={pre ? { whiteSpace: "pre-wrap" } : undefined} aria-busy={!done}>{done ? text : words.slice(0, n).join("")}</p>}
+      {text && (
+        <p
+          style={pre ? { whiteSpace: "pre-wrap" } : undefined}
+          aria-busy={!done}
+          title={done ? undefined : "누르면 바로 다 보입니다"}
+          onClick={skip}
+        >
+          {done ? text : chars.slice(0, n).join("")}
+        </p>
+      )}
       {done && <div className={instant ? undefined : styles.rise}>{children}</div>}
     </>
+  );
+}
+
+/** 꼬리물기 한 장: 서버가 방금 결과로 고른 다음 카드. [보기]는 그대로 실행, [조건 바꾸기]는 도움말 시트에서 그 카드 폼을 연다. */
+function NextCardView({ next }: { next: NextCard }) {
+  const plan = planFromServer(next.plan);
+  if (!plan) return null;
+  return (
+    // 한 줄: 줄 전체를 누르면 실행, 이유는 마우스를 올리면 보인다. 조건 바꾸기는 끝의 작은 아이콘.
+    <div className={styles.next} role="group" aria-label="다음으로 볼 것">
+      <button
+        type="button"
+        className={styles.nextRun}
+        aria-label="보기"
+        title={next.reason ? `${next.title} — ${next.reason}` : next.title}
+        onClick={() => postPlan(next.title, plan, "next")}
+      >
+        <span className={styles.nextLabel}>다음</span>
+        <span className={styles.nextTitle}>{next.title}</span>
+        <span className={styles.nextArrow} aria-hidden="true">›</span>
+      </button>
+      <button type="button" className={styles.nextEdit} aria-label="조건 바꾸기" title="조건 바꾸기" onClick={() => openForm(next.plan.card, next.plan.args)}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8" /><circle cx="16" cy="7" r="2" /><circle cx="10" cy="17" r="2" /></svg>
+      </button>
+    </div>
   );
 }

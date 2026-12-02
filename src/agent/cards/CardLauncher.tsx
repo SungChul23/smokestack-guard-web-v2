@@ -1,9 +1,10 @@
-// 카드로 묻기: 대분류 → 카드 → 폼. 자유 입력 위에 놓이고, 폼을 채우면 요청 계획(Query Plan)을 만든다.
+// 도움말 시트('?'): 무엇을 물어볼 수 있는지 대분류 5줄 + 예시 카드. 예시를 누르면 그 카드의 폼이 열린다(칸을 고르는 일은 여기서만 한다).
+// 평소에는 닫혀 있다. 열기: 입력창 왼쪽 '?' · 꼬리물기의 '조건 바꾸기'(openForm). 폼을 채우면 요청 계획(Query Plan)을 만든다.
 // 카드·칸의 정의는 cards.json(catalog.ts), 규칙은 plan.ts에 있다. 이 파일은 그리기만 한다.
 import { useEffect, useId, useRef, useState } from "react";
-import { useChat } from "../chatStore";
-import { CATEGORIES, PRESETS, cardsOf, slotDef, type CardDef, type CardSlot, type Choice } from "./catalog";
-import { buildPlan, choicesOf, initForm, planFromPreset, prefillForm, scopeNeedsPick, setValue, summarize, validate, visibleSlots, type FormState, type Picked, type QueryPlan, type Value } from "./plan";
+import { showCards, useChat } from "../chatStore";
+import { CATEGORIES, cardsOf, slotDef, type CardDef, type CardSlot, type Choice } from "./catalog";
+import { buildPlan, choicesOf, initForm, prefillForm, scopeNeedsPick, setValue, summarize, validate, visibleSlots, type FormState, type Picked, type QueryPlan, type Value } from "./plan";
 import styles from "./CardLauncher.module.css";
 
 interface Props {
@@ -13,7 +14,10 @@ interface Props {
 
 const SOURCE_TEXT = { default: "기본값", screen: "화면 선택", user: "", preset: "바로 보기", model: "에이전트가 채움" } as const;
 
-export default function CardLauncher({ picked, onRun }: Props) {
+export default function CardLauncher({ picked: screenPicked, onRun }: Props) {
+  // 꼬리물기의 '조건 바꾸기'처럼 다른 굴뚝을 대상으로 연 폼은 그 대상을 '선택한 굴뚝'으로 쓴다(지도 선택으로 바꾸지 않는다)
+  const [fixed, setFixed] = useState<Picked | null>(null);
+  const picked = fixed ?? screenPicked;
   const [cat, setCat] = useState<string | null>(null);
   const [card, setCard] = useState<CardDef | null>(null);
   const formRef = useRef<HTMLFormElement>(null);
@@ -25,9 +29,13 @@ export default function CardLauncher({ picked, onRun }: Props) {
 
   // 에이전트가 폼으로 받겠다고 하면(자유 입력에서 대상이 모호하거나 빠졌을 때) 그 카드를 채워서 연다
   const request = useChat((st) => st.formRequest);
+  const open = useChat((st) => st.cardsOpen);
   useEffect(() => {
     if (!request) return;
-    const made = prefillForm(request.card, picked, request.args); // 예전 카드 id(모델이 도구 이름으로 고른 카드)도 연다
+    const t = typeof request.args.target === "string" ? request.args.target : "";
+    const target = t ? { siteId: t.split(":")[0], stackCode: t.split(":")[1] ?? null } : null;
+    setFixed(target);
+    const made = prefillForm(request.card, target ?? screenPicked, request.args); // 예전 카드 id(모델이 도구 이름으로 고른 카드)도 연다
     if (!made) return;
     setCat(made.card.category);
     setCard(made.card);
@@ -37,23 +45,13 @@ export default function CardLauncher({ picked, onRun }: Props) {
   }, [request?.nonce]);
 
   const openCard = (c: CardDef) => {
+    setFixed(null);
     setCard(c);
-    setForm(initForm(c, picked));
+    setForm(initForm(c, screenPicked));
     setErrors([]);
   };
-  const closeCard = () => { setCard(null); setForm(null); setErrors([]); };
-  const toggleCat = (id: string) => { setCat(cat === id ? null : id); closeCard(); };
-
-  const [presetError, setPresetError] = useState<string | null>(null);
-  const runPreset = (id: string) => {
-    const preset = PRESETS.find((p) => p.id === id);
-    if (!preset) return;
-    const made = planFromPreset(preset, picked);
-    if ("error" in made) { setPresetError(made.error); return; }
-    setPresetError(null);
-    closeCard();
-    onRun(made.summary, made.plan);
-  };
+  const closeCard = () => { setCard(null); setForm(null); setErrors([]); setFixed(null); };
+  const close = () => { closeCard(); setCat(null); showCards(false); };
 
   const change = (slot: string, value: Value | undefined) => {
     if (!form) return;
@@ -68,50 +66,53 @@ export default function CardLauncher({ picked, onRun }: Props) {
     if (problems.length) { setErrors(problems); return; }
     const plan = buildPlan(card, form, picked);
     onRun(summarize(card, plan), plan);
-    closeCard();
+    close();
   };
 
+  if (!open) return null;
+
   return (
-    <section className={styles.root} aria-label="카드로 묻기">
-      <div className={styles.presets} role="group" aria-label="바로 보기">
-        <span className={styles.presetLead}>바로 보기</span>
-        {PRESETS.map((p) => {
-          const off = p.needs === "picked" && !(picked?.siteId && picked.stackCode); // 즐겨찾기가 없으면 서버가 이유를 말한다
-          return (
-            <button key={p.id} type="button" className={styles.preset} disabled={off} title={off ? "지도에서 굴뚝을 먼저 선택해 주십시오." : p.hint} onClick={() => runPreset(p.id)}>
-              {p.title}
-            </button>
-          );
-        })}
-      </div>
-      {presetError && <p className={styles.errors} role="alert">{presetError}</p>}
-      <div className={styles.cats} role="group" aria-label="대분류">
-        {CATEGORIES.map((c) => (
-          <button key={c.id} type="button" className={styles.cat} aria-pressed={cat === c.id} title={c.lead} onClick={() => toggleCat(c.id)}>
-            {c.title}
-          </button>
-        ))}
+    <section className={styles.sheet} role="dialog" aria-label="무엇을 물어볼 수 있나요">
+      <div className={styles.topRow}>
+        <strong>{card ? card.title : "무엇을 물어볼 수 있나요"}</strong>
+        <span className={styles.topActions}>
+          {card && <button type="button" className={styles.toggle} onClick={closeCard}>‹ 목록</button>}
+          <button type="button" className={styles.toggle} aria-label="도움말 닫기" onClick={close}>닫기</button>
+        </span>
       </div>
 
-      {cat && (
-        <div className={styles.cards} role="group" aria-label={`${CATEGORIES.find((c) => c.id === cat)?.title} 카드`}>
-          {cardsOf(cat).map((c) => (
-            <button key={c.id} type="button" className={styles.card} aria-pressed={card?.id === c.id} onClick={() => openCard(c)}>
-              <strong>{c.title}</strong>
-              <span>{c.job}</span>
-              {c.readiness === "waiting" && <em className={styles.badge}>준비 중</em>}
-              {c.readiness === "ready" && c.engine === "law_search" && <em className={styles.badgeAi} title="문서를 찾은 뒤 AI가 요약합니다">AI 요약</em>}
-            </button>
-          ))}
-        </div>
+      {!card && (
+        <ul className={styles.helpList} aria-label="대분류">
+          {CATEGORIES.map((c) => {
+            const all = cardsOf(c.id);
+            const shown = cat === c.id ? all : all.filter((x) => x.readiness === "ready").slice(0, 3);
+            return (
+              <li key={c.id} className={styles.helpRow}>
+                <div className={styles.helpHead}>
+                  <strong>{c.title}</strong>
+                  <small>{c.when ?? c.lead}</small>
+                </div>
+                <div className={styles.helpChips} role="group" aria-label={`${c.title} 예시`}>
+                  {shown.map((x) => (
+                    <button key={x.id} type="button" className={styles.chipCard} onClick={() => openCard(x)} title={x.job}>
+                      {x.title}
+                      {x.readiness === "waiting" && <em className={styles.badgeWait}>준비 중</em>}
+                      {x.readiness === "ready" && x.engine === "law_search" && <em className={styles.badgeAi} title="문서를 찾은 뒤 AI가 요약합니다">AI 요약</em>}
+                    </button>
+                  ))}
+                  {all.length > shown.length && (
+                    <button type="button" className={styles.more} onClick={() => setCat(c.id)}>더 보기 {all.length - shown.length}</button>
+                  )}
+                </div>
+              </li>
+            );
+          })}
+        </ul>
       )}
 
       {card && form && (
         <form ref={formRef} className={styles.form} aria-label={`${card.title} 폼`} onSubmit={submit} noValidate>
-          <div className={styles.formHead}>
-            <h4>{card.title}</h4>
-            <button type="button" className={styles.close} aria-label="폼 닫기" onClick={closeCard}>×</button>
-          </div>
+          <p className={styles.note}>{card.job}</p>
           {card.readiness === "waiting" && (
             <p className={styles.note}>{`${card.waitFor ?? "다른 팀의 결과"}가 오면 실행됩니다. 지금은 요청만 만들어 볼 수 있습니다.`}</p>
           )}
@@ -133,7 +134,7 @@ export default function CardLauncher({ picked, onRun }: Props) {
   );
 }
 
-function Field({ id, cs, form, picked, onChange }: { id: string; cs: CardSlot; form: FormState; picked: Picked | null; onChange: (slot: string, v: Value | undefined) => void }) {
+export function Field({ id, cs, form, picked, onChange }: { id: string; cs: CardSlot; form: FormState; picked: Picked | null; onChange: (slot: string, v: Value | undefined) => void }) {
   const def = slotDef(cs);
   const label = cs.label ?? def.label;
   const value = form.values[cs.slot];

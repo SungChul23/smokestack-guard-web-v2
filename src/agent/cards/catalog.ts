@@ -82,6 +82,12 @@ export interface PresetDef {
   args: Record<string, string | number>;
   /** picked: 지도에서 굴뚝을 골라야 함 · favorites: 즐겨찾기가 있어야 함 */
   needs?: "picked" | "favorites";
+  /** 첫 화면 후보의 상황: 굴뚝을 골랐나, 고른 굴뚝의 상태, [시작, 끝) 시각(브라우저) */
+  when?: { picked?: boolean; state?: "high" | "missing" | "normal"; hours?: [number, number] };
+  /** 지도 자료로 센 숫자(카드 실행과 같은 정의). 0이면 그 카드를 뺀다 */
+  count?: "exceed" | "near";
+  /** 같은 group은 한 장만 */
+  group?: string;
 }
 
 interface Alias { card: string; args?: Record<string, string | number>; rename?: Record<string, string>; drop?: string[] }
@@ -91,8 +97,8 @@ interface CatalogFile {
   slots: Record<string, SlotDef>;
   categories: CategoryDef[];
   cards: CardDef[];
-  presets: PresetDef[];
-  drawerActions: PresetDef[];
+  starters: { list: PresetDef[] };
+  drawer: Record<string, PresetDef | string>;
   aliases: Record<string, Alias | string>;
 }
 
@@ -102,9 +108,12 @@ export const CATALOG_VERSION = CATALOG.version;
 export const SLOTS: Record<string, SlotDef> = CATALOG.slots;
 export const CATEGORIES: CategoryDef[] = CATALOG.categories;
 export const CARDS: CardDef[] = CATALOG.cards;
-export const PRESETS: PresetDef[] = CATALOG.presets;
-/** 상세 서랍의 버튼: 자유 입력(모델) 대신 카드로 바로 실행한다 */
-export const DRAWER_ACTIONS: PresetDef[] = CATALOG.drawerActions;
+/** 채팅 첫 화면 카드 후보(위에서부터 상황이 맞는 3장, agent/starters.ts가 고른다) */
+export const STARTERS: PresetDef[] = CATALOG.starters.list;
+/** 상세 서랍 카드: 고른 굴뚝 상태별 1장(정상은 없음) */
+export const DRAWER_CARDS: Partial<Record<"high" | "missing", PresetDef>> = Object.fromEntries(
+  Object.entries(CATALOG.drawer).filter((e): e is [string, PresetDef] => !e[0].startsWith("$") && typeof e[1] === "object"),
+);
 const ALIASES: Record<string, Alias> = Object.fromEntries(
   Object.entries(CATALOG.aliases).filter((e): e is [string, Alias] => !e[0].startsWith("$") && typeof e[1] === "object"),
 );

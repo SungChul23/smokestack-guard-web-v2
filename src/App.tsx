@@ -6,6 +6,7 @@
 // ApiError.code === "not_member"면 onNotMember()를 부른다.
 import { useCallback, useEffect, useState } from "react";
 import { hasAuthParams, useAuth } from "react-oidc-context";
+import { clearChatSession } from "./agent/chatStore";
 import { apiGet } from "./api";
 import { cognitoLogoutUrl, signinArgs } from "./auth";
 import DashboardApp from "./dashboard/DashboardApp";
@@ -83,6 +84,7 @@ export default function App() {
   const email = (auth.user?.profile.email as string | undefined) ?? auth.user?.profile.sub;
 
   const logout = async () => {
+    clearChatSession(); // 탭에 보관한 에이전트 대화를 지운다(공용 PC에서 다음 사람이 잇지 않게, spec 323)
     await auth.removeUser();
     window.location.href = cognitoLogoutUrl();
   };

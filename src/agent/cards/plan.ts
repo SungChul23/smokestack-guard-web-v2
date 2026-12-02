@@ -57,13 +57,22 @@ export function scopeNeedsPick(scope: string | undefined, picked: Picked | null)
   return false;
 }
 
-/** 카드를 열 때의 처음 값. 지도에서 고른 것이 없으면 '선택한 …' 범위 대신 '이름으로'가 처음 값이다 */
+/** 지도에서 고른 것을 가리키는 범위. 굴뚝까지 골랐으면 '선택한 굴뚝', 사업장만이면 '선택한 사업장' */
+const pickedScope = (picked: Picked | null): string | null => (picked?.siteId ? (picked.stackCode ? "stack_selected" : "site_selected") : null);
+
+/** 카드를 열 때의 처음 값. 지도에서 고른 것이 없으면 '선택한 …' 범위 대신 '이름으로'가 처음 값이다.
+ *  기본이 전국인 카드도 지도에서 고른 것이 있고 그 카드가 선택한 범위를 받으면 그 범위로 연다(사업장 서랍에서 열었는데 전국으로 고정되지 않게). 전국은 선택지에 그대로 있다. */
 export function initForm(card: CardDef, picked: Picked | null): FormState {
   const values: FormState["values"] = {};
   const sources: FormState["sources"] = {};
   for (const cs of card.slots) {
     let v = cs.default;
     if (cs.slot === "scope" && typeof v === "string" && scopeNeedsPick(v, picked)) v = SELECTED_FALLBACK[v] ?? v;
+    if (cs.slot === "scope" && v === "national") {
+      const ps = pickedScope(picked);
+      if (ps && cs.only?.includes(ps)) v = ps;
+      else if (ps === "stack_selected" && cs.only?.includes("site_selected")) v = "site_selected"; // 굴뚝은 못 받아도 그 사업장은 받는 카드
+    }
     values[cs.slot] = v === "" ? undefined : v;
     sources[cs.slot] = fromScreen(cs.slot, v) ? "screen" : "default";
   }
@@ -161,6 +170,14 @@ export function summarize(card: CardDef, plan: QueryPlan): string {
 }
 
 /** 바로 보기·상세 서랍 버튼: 카드의 처음 값에 정해 둔 칸 값을 덮어 계획을 만든다. 검증을 통과하지 못하면 첫 이유를 돌려준다. */
+/** 서버가 만든 계획(꼬리물기)을 화면 계획으로. 칸은 서버가 검사한 그대로 쓴다(지도 선택으로 대상을 바꾸지 않는다). */
+export function planFromServer(p: { card: string; args: Record<string, Value> }): QueryPlan | null {
+  const card = cardById(p.card);
+  if (!card) return null;
+  const sources: QueryPlan["sources"] = Object.fromEntries(Object.keys(p.args).map((k) => [k, "preset" as const]));
+  return { card: card.id, version: CATALOG_VERSION, category: card.category, output: card.output, readiness: card.readiness, engine: card.engine, waitFor: card.waitFor, args: { ...p.args }, sources };
+}
+
 export function planFromPreset(p: PresetDef, picked: Picked | null): { plan: QueryPlan; summary: string } | { error: string } {
   const card = cardById(p.card);
   if (!card) return { error: "카드를 찾을 수 없습니다." };

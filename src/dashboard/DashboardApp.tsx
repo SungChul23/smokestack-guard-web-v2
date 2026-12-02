@@ -21,6 +21,7 @@ import Shell, { type QuickSearchItem, type ShellProps } from "./Shell";
 import SiteDetailDrawer from "./SiteDetailDrawer";
 import { shortRegion } from "./siteMetrics";
 import { setAgentToken } from "../agent/chatStore";
+import { countNow, stackStateOf, useScene } from "../agent/starters";
 
 type Props = Pick<ShellProps, "email" | "userName" | "onLogout"> & {
   /** 데이터 읽는 방법. 시험에서 가짜 데이터를 넣을 때만 쓴다. */
@@ -113,6 +114,17 @@ export default function DashboardApp({ load, accessToken, ...props }: Props) {
       initialPrompt: asked?.initialPrompt,
     };
   }, [selected, stackCode, states, agentSiteContext]);
+  // 에이전트 첫 화면 카드 3장이 쓸 지금 상황: 고른 굴뚝의 상태, 지도 자료로 센 지금 초과·근접 굴뚝 수, 즐겨찾기 여부
+  const favoritesForScene = useSelection((s) => s.favorites);
+  const nowCounts = useMemo(() => (ready ? countNow(ready.day) : null), [ready]);
+  useEffect(() => {
+    const key = selected && agentContextNow?.stackCode ? selected.stacks.find((s) => s.code === agentContextNow.stackCode)?.key ?? null : null;
+    useScene.setState({
+      pickedState: ready && key ? stackStateOf(ready.day, key) : null,
+      counts: nowCounts,
+      hasFavorites: favoritesForScene.length > 0,
+    });
+  }, [ready, selected, agentContextNow?.stackCode, nowCounts, favoritesForScene]);
   const chartStackKey = selected ? (selected.stacks.find((s) => s.code === stackCode) ?? selected.stacks[0])?.key ?? null : null;
   const history = useStackHistory(fetchSeries, chartStackKey, ready?.day.times[ready.day.times.length - 1]);
   const chartDay = useMemo(() => (ready ? withHistory(ready.day, chartStackKey, history) : null), [ready, chartStackKey, history]);
