@@ -69,7 +69,15 @@ export interface Msg {
   form?: { card: string; args: Record<string, Value>; missing: string[] };
   /** 탭 보관소에서 되살린 말풍선(글을 다시 흘리지 않는다) */
   restored?: boolean;
+  /** 자유 입력 답 맨 위의 연결 요약(spec 321 FR-11). by=model이면 AI가 결과만 보고 쓴 글, template이면 코드 틀 */
+  lead?: { by: string; text: string };
 }
+/** 법령 답을 AI가 요약했나: 카드(engine=law_search) 또는 자유 입력에서 search_law 결과의 요약을 모델이 쓴 경우. 고정 답(원문 정리)은 아니다 */
+export function lawByAi(m: Msg): boolean {
+  if (m.engine === "law_search") return m.result?.status === "ok";
+  return [m.result, ...(m.extra ?? [])].some((r) => r?.tool === "search_law" && r.status === "ok" && !!(r.summary as { model?: unknown } | undefined)?.model);
+}
+
 /** 화면이 아는 선택(지도에서 고른 사업장·굴뚝). 자유 입력은 이것을 서버에 보내지 않는다(대상은 말한 이름·직전 대화·즐겨찾기로만 정한다). */
 export interface ChatContext { stackId: string | null; siteId: string | null }
 
@@ -210,6 +218,8 @@ interface AskReply {
   trace?: { steps?: Step[] };
   /** 서버 대화 기록 id(운영 로그인에서만 온다) */
   conversation_id?: string;
+  /** 연결 요약(여러 결과가 모두 정상일 때만 온다) */
+  lead?: { by: string; text: string } | null;
 }
 
 /** 서버가 직전 대화를 이어서 읽도록 보내는 요약: 마지막 3번의 (질문 · 부른 도구와 칸 · 답 앞부분). 카드로 물은 것도 포함한다. */
@@ -227,7 +237,9 @@ export function historyOf(messages: Msg[]) {
     const prev = messages[i - 1];
     if (m.who === "agent" && m.plan && prev?.who === "user") {
       const rows = rowsPreview(m.result);
-      out.push({ q: prev.text, tool: m.plan.card, args: m.plan.args, result: (m.text.slice(0, 300) + (rows ? ` ${rows}` : "")).slice(0, 700) });
+      // 연결 요약은 빼고 결과 문장만 보낸다(서버 기록도 결과마다 한 줄이다: 직전 대화는 대상·기간을 알아내는 데만 쓴다)
+      const body = m.lead?.text ? m.text.replace(m.lead.text, "").trim() : m.text;
+      out.push({ q: prev.text, tool: m.plan.card, args: m.plan.args, result: (body.slice(0, 300) + (rows ? ` ${rows}` : "")).slice(0, 700) });
     }
   });
   return out.slice(-3);
@@ -267,6 +279,7 @@ function askServer(text: string, ctx: ChatContext) {
         pick: (r.pick as unknown as Msg["pick"]) ?? undefined,
         form: r.form ? { card: r.form.card, args: r.form.args, missing: r.form.missing } : undefined,
         path: r.trace?.steps ?? [],
+        lead: r.lead ? { by: r.lead.by, text: r.lead.text } : undefined,
       });
     })
     .catch((e: Error) => reply({ text: `에이전트 호출 실패: ${e.message}` }));

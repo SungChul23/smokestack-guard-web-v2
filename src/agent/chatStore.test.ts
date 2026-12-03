@@ -152,3 +152,30 @@ describe("반응 신호(검토 후보)", () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 });
+
+describe("연결 요약·AI 표시", () => {
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("자유 입력 답의 연결 요약을 받아 두고, 로컬 직전 대화 글에서는 요약을 뺀다", async () => {
+    const { historyOf, sendMessage, setAgentToken, useChat } = await load();
+    setAgentToken("dev-local");
+    const lead = "가나에너지(주) 굴뚝 1의 지금 값은 기준을 넘지 않았습니다.";
+    vi.mocked(fetch).mockReturnValue(reply({ text: `${lead}\n\n가나에너지(주) 굴뚝 1\nNOx 20.00 ppm`, lead: { by: "model", text: lead }, plan: { card: "value", args: {} } }) as never);
+    sendMessage("NOx랑 SOx", { stackId: null, siteId: null });
+    await flush();
+    const msgs = useChat.getState().messages;
+    expect(msgs[1].lead).toEqual({ by: "model", text: lead });
+    const h = historyOf(msgs);
+    expect(h[0].result.startsWith("가나에너지(주) 굴뚝 1\nNOx 20.00 ppm")).toBe(true);
+    expect(h[0].result).not.toContain("넘지 않았습니다");
+  });
+
+  it("법령 요약을 AI가 썼는지: 카드는 engine, 자유 입력은 search_law 결과의 model로 본다(고정 답은 아님)", async () => {
+    const { lawByAi } = await load();
+    const law = (model: string | null) => ({ tool: "search_law", status: "ok" as const, title: "t", columns: [], rows: [], summary: { model }, meta: {}, notices: [] });
+    expect(lawByAi({ id: 1, who: "agent", text: "", result: { tool: "stack_value", status: "ok" as const, title: "t", columns: [], rows: [], summary: {}, meta: {}, notices: [] }, extra: [law("haiku")] })).toBe(true);
+    expect(lawByAi({ id: 2, who: "agent", text: "", result: law(null) })).toBe(false);
+    expect(lawByAi({ id: 3, who: "agent", text: "", engine: "law_search", result: law(null) })).toBe(true);
+  });
+});

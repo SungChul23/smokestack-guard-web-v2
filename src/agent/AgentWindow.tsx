@@ -13,7 +13,7 @@ import { useSelection } from "../state/selection";
 import CardLauncher from "./cards/CardLauncher";
 import ToolTable from "./cards/ToolTable";
 import { downloadCsv, printReport } from "./reportExport";
-import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, sendSignal, showCards, startNewChat, useChat, type NextCard, type Step } from "./chatStore";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, lawByAi, sendSignal, showCards, startNewChat, useChat, type NextCard, type Step } from "./chatStore";
 import InlineForm from "./cards/InlineForm";
 import { planFromPreset, planFromServer, type Picked } from "./cards/plan";
 import { chooseStarters, useScene } from "./starters";
@@ -383,7 +383,8 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 className={`${styles.msg} ${m.who === "user" ? styles.user : `${styles.agent} ${styles.notice}`}`}
               >
                 <Reveal id={m.id} text={m.text} animate={m.who === "agent" && !!m.live && !m.restored} pre={!!m.live} onProgress={follow}>
-                {m.engine === "law_search" && m.result?.status === "ok" && <small>문서를 찾은 뒤 AI가 요약한 답입니다. 아래 원문 인용으로 확인해 주십시오.</small>}
+                {m.lead?.by === "model" && <small>맨 위 요약은 AI가 아래 결과만 보고 쓴 글입니다. 숫자는 아래 문장과 표로 확인해 주십시오.</small>}
+                {lawByAi(m) && <small>문서를 찾은 뒤 AI가 요약한 답입니다. 아래 원문 인용으로 확인해 주십시오.</small>}
                 {m.result?.tool === "period_report" && m.result.status === "ok" && (
                   <div className={styles.chips}>
                     <button type="button" className={styles.chip} onClick={() => void downloadCsv(m.result!, CARD_URL, agentHeaders())}>CSV로 받기</button>
