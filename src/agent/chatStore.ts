@@ -172,6 +172,20 @@ export function resetChat() {
   clearChatSession();
 }
 
+/** 화면만 아는 반응(다르게 묻기·새 대화)을 서버 대화 기록의 마지막 답에 '검토 후보'로 남긴다(spec 323 계약 6절).
+ *  서버 기록이 없으면(로컬·첫 질문 전) 보내지 않는다. 실패해도 화면 동작은 그대로다. */
+export function sendSignal(kind: "rephrase" | "new_chat") {
+  const cid = useChat.getState().conversationId;
+  if (!CARD_URL || !cid) return;
+  fetch(`${CARD_URL}/agent/signal`, { method: "POST", headers: headers(), body: JSON.stringify({ conversation_id: cid, kind }), keepalive: true }).catch(() => undefined);
+}
+
+/** "새 대화" 버튼: 신호를 남기고 화면 대화를 비운다(사용자 바뀜·시험 정리는 신호 없이 resetChat만). */
+export function startNewChat() {
+  sendSignal("new_chat");
+  resetChat();
+}
+
 const busy = () => !!CARD_URL && useChat.getState().pending;
 
 /** 질문 보내기. 답이 오기 전에는 다음 질문을 받지 않는다. */

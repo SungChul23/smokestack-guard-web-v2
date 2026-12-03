@@ -13,7 +13,7 @@ import { useSelection } from "../state/selection";
 import CardLauncher from "./cards/CardLauncher";
 import ToolTable from "./cards/ToolTable";
 import { downloadCsv, printReport } from "./reportExport";
-import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, resetChat, sendMessage, showCards, useChat, type NextCard, type Step } from "./chatStore";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, sendSignal, showCards, startNewChat, useChat, type NextCard, type Step } from "./chatStore";
 import InlineForm from "./cards/InlineForm";
 import { planFromPreset, planFromServer, type Picked } from "./cards/plan";
 import { chooseStarters, useScene } from "./starters";
@@ -225,7 +225,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   // 굴뚝을 따로 고르지 않았으면 상세 서랍이 보여 주는 굴뚝(siteContext.stackCode)을 쓴다: 사용자가 보는 것과 같은 대상
   const shownCode = selCode ?? (siteContext && siteContext.siteId === selSite ? siteContext.stackCode : null);
   selRef.current = selSite && shownCode ? `${selSite}:${shownCode}` : null;
-  // 대화 상태는 chatStore에 있어서 창을 닫아도 남는다. 지우려면 머리의 "새 대화" 버튼(resetChat).
+  // 대화 상태는 chatStore에 있어서 창을 닫아도 남는다. 지우려면 머리의 "새 대화" 버튼(startNewChat: 서버에 신호를 남기고 resetChat).
   const ctx = () => ({ stackId: selRef.current, siteId: selSiteRef.current });
   const picked: Picked | null = selSite || selCode ? { siteId: selSite ?? null, stackCode: shownCode ?? null } : null;
   // 첫 화면 카드 3장: 대시보드가 채워 둔 지금 상황(고른 굴뚝 상태·지도로 센 숫자·즐겨찾기)과 브라우저 시각으로 고른다
@@ -240,6 +240,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   }, []);
   // '다르게 묻기': 폼을 띄운 답 바로 앞의 내 질문을 입력칸에 되돌린다(값을 고치지 않고 다시 묻는다)
   const rephrase = (agentMsgId: number) => {
+    sendSignal("rephrase"); // 직전 답이 원한 것이 아니었을 수 있다는 검토 후보 신호
     const i = messages.findIndex((x) => x.id === agentMsgId);
     const q = [...messages.slice(0, i)].reverse().find((x) => x.who === "user");
     if (q?.text) setText(q.text);
@@ -319,7 +320,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
             aria-label="새 대화 시작"
             title="새 대화: 화면에서 지우고 새로 시작합니다. 이전 대화는 서버에 보존 기간(1달) 동안 남습니다."
             disabled={messages.length === 0 && !pending}
-            onClick={resetChat}
+            onClick={startNewChat}
           >
             {/* 새 글(종이+연필) 모양: 새로고침(↻)과 헷갈리지 않게. 새로고침은 대화를 이어 가고, 이 버튼은 새로 시작한다(spec 323) */}
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-6" /><path d="M17.5 3.5a2.1 2.1 0 0 1 3 3L12 15l-4 1 1-4z" /></svg>

@@ -128,3 +128,27 @@ describe("탭 보관소(새로고침에 이어 가기)", () => {
     expect(m.subOf(undefined)).toBeNull();
   });
 });
+
+describe("반응 신호(검토 후보)", () => {
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("새 대화 버튼은 비우기 전에 그 대화 id로 new_chat 신호를 보낸다", async () => {
+    const { sendMessage, setAgentToken, startNewChat, useChat } = await load();
+    setAgentToken(jwt("user-A"));
+    vi.mocked(fetch).mockReturnValue(reply({ conversation_id: "c1" }) as never);
+    sendMessage("지금 값", { stackId: "S1:1", siteId: "S1" });
+    await flush();
+    startNewChat();
+    const [url, init] = vi.mocked(fetch).mock.calls[1];
+    expect(String(url)).toBe("http://agent.test/agent/signal");
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ conversation_id: "c1", kind: "new_chat" });
+    expect(useChat.getState().messages).toHaveLength(0);
+  });
+
+  it("서버 대화 기록이 없으면(로컬·첫 질문 전) 신호를 보내지 않는다", async () => {
+    const { sendSignal } = await load();
+    sendSignal("rephrase");
+    expect(fetch).not.toHaveBeenCalled();
+  });
+});
