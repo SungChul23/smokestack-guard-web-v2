@@ -13,7 +13,7 @@ import { useSelection } from "../state/selection";
 import CardLauncher from "./cards/CardLauncher";
 import ToolTable from "./cards/ToolTable";
 import { downloadCsv, printReport } from "./reportExport";
-import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, lawByAi, sendSignal, showCards, startNewChat, useChat, type NextCard, type Step } from "./chatStore";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, lawByAi, listConversations, loadConversation, sendSignal, showCards, startNewChat, useChat, type NextCard, type RecentConversation, type Step } from "./chatStore";
 import InlineForm from "./cards/InlineForm";
 import { planFromPreset, planFromServer, type Picked } from "./cards/plan";
 import { chooseStarters, useScene } from "./starters";
@@ -232,6 +232,28 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   const scene = useScene();
   const starters = chooseStarters(scene, new Date().getHours());
   const [starterError, setStarterError] = useState<string | null>(null);
+  // 내 최근 대화(spec 323 후속): 서버에 저장된 본인 대화를 골라 이어 간다
+  const [recentOpen, setRecentOpen] = useState(false);
+  const [recent, setRecent] = useState<RecentConversation[] | null>(null);
+  const [recentNote, setRecentNote] = useState<string | null>(null);
+  const openRecent = () => {
+    if (recentOpen) { setRecentOpen(false); return; }
+    setRecentOpen(true);
+    setRecent(null);
+    setRecentNote("불러오는 중…");
+    listConversations()
+      .then((r) => {
+        setRecent(r.items);
+        setRecentNote(!r.enabled ? "로컬에서는 대화를 서버에 저장하지 않습니다." : r.items.length ? null : "저장된 대화가 없습니다.");
+      })
+      .catch(() => setRecentNote("목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주십시오."));
+  };
+  const pickRecent = (id: string) => {
+    loadConversation(id).then((ok) => {
+      if (ok) setRecentOpen(false);
+      else setRecentNote("이 대화를 불러오지 못했습니다(보존 기간이 지났거나 지워졌을 수 있습니다).");
+    });
+  };
   // 입력창 안내 문구를 몇 초마다 바꾼다(입력 중에는 보이지 않는다)
   const [ph, setPh] = useState(0);
   useEffect(() => {
@@ -317,6 +339,18 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
           <button
             type="button"
             className={styles.btn}
+            aria-label="최근 대화"
+            aria-expanded={recentOpen}
+            title="최근 대화: 서버에 남은 내 대화를 골라 이어 갑니다(보존 1달)"
+            disabled={!CARD_URL || pending}
+            onClick={openRecent}
+          >
+            {/* 시계 모양: 지난 대화 */}
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5" /><path d="M12 7.5V12l3 2" /></svg>
+          </button>
+          <button
+            type="button"
+            className={styles.btn}
             aria-label="새 대화 시작"
             title="새 대화: 화면에서 지우고 새로 시작합니다. 이전 대화는 서버에 보존 기간(1달) 동안 남습니다."
             disabled={messages.length === 0 && !pending}
@@ -329,6 +363,25 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
           </button>
         </div>
+
+        {recentOpen && (
+          <div className={styles.recent} role="dialog" aria-label="최근 대화">
+            <strong>최근 대화</strong>
+            {recentNote && <p>{recentNote}</p>}
+            {recent && recent.length > 0 && (
+              <ul>
+                {recent.map((c) => (
+                  <li key={c.conversation_id}>
+                    <button type="button" onClick={() => pickRecent(c.conversation_id)}>
+                      <span>{c.title}</span>
+                      <small>{c.last_at.slice(5, 16).replace("T", " ")} · {c.turns}턴</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </div>
+        )}
 
         {siteContext && (
           <div className={styles.contextBar} role="note" aria-label="선택된 사업장 맥락" title="질문에 굴뚝 이름이 없으면 이 굴뚝을 봅니다. 다른 이름을 말하면 그쪽을 봅니다.">

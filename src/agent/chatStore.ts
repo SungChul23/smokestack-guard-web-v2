@@ -183,6 +183,30 @@ export function resetChat() {
   clearChatSession();
 }
 
+/** 내 최근 대화(spec 323 후속): 서버에 저장된 본인 대화 목록. 운영 로그인만(로컬은 enabled=false). */
+export interface RecentConversation { conversation_id: string; title: string; started_at: string; last_at: string; turns: number }
+
+export async function listConversations(): Promise<{ enabled: boolean; items: RecentConversation[] }> {
+  if (!CARD_URL) return { enabled: false, items: [] };
+  const r = await fetch(`${CARD_URL}/agent/conversations`, { headers: headers() });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}
+
+/** 저장된 대화를 불러와 이어 간다: 말풍선(가린 질문·답 문장)을 되살리고 대화 id를 바꾼다. 표·그래프는 저장하지 않아 다시 물어야 보인다. */
+export async function loadConversation(conversationId: string): Promise<boolean> {
+  if (!CARD_URL || busy()) return false;
+  const r = await fetch(`${CARD_URL}/agent/conversations/${encodeURIComponent(conversationId)}`, { headers: headers() });
+  if (!r.ok) return false;
+  const body = (await r.json()) as { conversation_id: string; messages: { who: "user" | "agent"; text: string }[] };
+  resetChat();
+  const messages: Msg[] = body.messages.map((m, i) => ({ id: i + 1, who: m.who, text: m.text, live: true, restored: true }));
+  messages.push({ id: messages.length + 1, who: "agent", live: true, restored: true, text: "이전 대화를 불러왔습니다. 이어서 물어보시면 됩니다. 표와 그래프는 저장하지 않아 다시 물어보시면 보입니다." });
+  nextId = messages.length;
+  useChat.setState({ messages, conversationId: body.conversation_id });
+  return true;
+}
+
 /** 화면만 아는 반응(다르게 묻기·새 대화)을 서버 대화 기록의 마지막 답에 '검토 후보'로 남긴다(spec 323 계약 6절).
  *  서버 기록이 없으면(로컬·첫 질문 전) 보내지 않는다. 실패해도 화면 동작은 그대로다. */
 export function sendSignal(kind: "rephrase" | "new_chat") {

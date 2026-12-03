@@ -235,3 +235,37 @@ describe("후보 고르기 칸", () => {
     expect(bodyOf(1).plan.args).toMatchObject({ target: "S1:1", target_b: "S1" });
   });
 });
+
+describe("내 최근 대화 불러오기", () => {
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("목록을 받고, 고른 대화를 되살려 그 대화 id로 이어 간다", async () => {
+    const { listConversations, loadConversation, sendMessage, setAgentToken, useChat } = await load();
+    setAgentToken(jwt("user-A"));
+    vi.mocked(fetch)
+      .mockReturnValueOnce(ok({ enabled: true, items: [{ conversation_id: "c7", title: "지금 NOx 값", started_at: "2026-12-03T10:00:00+00:00", last_at: "2026-12-03T10:05:00+00:00", turns: 2 }] }) as never)
+      .mockReturnValueOnce(ok({ conversation_id: "c7", messages: [{ who: "user", text: "지금 NOx 값" }, { who: "agent", text: "가나에너지(주) 굴뚝 1 …" }] }) as never)
+      .mockReturnValueOnce(reply({ conversation_id: "c7" }) as never);
+    const list = await listConversations();
+    expect(list.items[0].conversation_id).toBe("c7");
+    expect(await loadConversation("c7")).toBe(true);
+    const s = useChat.getState();
+    expect(s.conversationId).toBe("c7");
+    expect(s.messages.map((m) => m.who)).toEqual(["user", "agent", "agent"]);
+    expect(s.messages.every((m) => m.restored)).toBe(true);
+    expect(s.messages[2].text).toContain("이전 대화를 불러왔습니다");
+    sendMessage("그럼 SOx는?", { stackId: null, siteId: null });
+    await flush();
+    expect(bodyOf(2)).toMatchObject({ message: "그럼 SOx는?", conversation_id: "c7" });
+  });
+
+  it("남의 대화·지워진 대화(404)는 불러오지 않고 지금 대화를 그대로 둔다", async () => {
+    const { loadConversation, setAgentToken, useChat } = await load();
+    setAgentToken(jwt("user-A"));
+    useChat.setState({ messages: [{ id: 1, who: "user", text: "지금 대화" }], conversationId: "mine" });
+    vi.mocked(fetch).mockReturnValueOnce(Promise.resolve({ ok: false, status: 404, json: () => Promise.resolve({}) }) as never);
+    expect(await loadConversation("other")).toBe(false);
+    expect(useChat.getState().conversationId).toBe("mine");
+  });
+});

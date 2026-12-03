@@ -321,3 +321,12 @@
 .more { margin-top: 6px; }
 .more summary { cursor: pointer; font-size: 13px; opacity: 0.85; }
 .more p { margin-top: 6px; }
+
+/* 내 최근 대화(spec 323 후속) */
+.recent { margin: 0 12px 8px; padding: 10px 12px; border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 10px; background: var(--panel, rgba(127,127,127,.06)); max-height: 260px; overflow: auto; }
+.recent p { margin: 6px 0 0; font-size: 13px; opacity: .8; }
+.recent ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.recent li button { width: 100%; text-align: left; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.recent li button:hover { background: rgba(127,127,127,.12); }
+.recent li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent li small { flex: none; opacity: .7; }
