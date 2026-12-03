@@ -62,7 +62,8 @@ export interface Msg {
   /** 꼬리물기: 서버가 이 결과로 고른 다음 카드 1장(답 아래 '다음으로 볼 것') */
   next?: NextCard;
   /** 이름이 모호할 때 후보 중 하나를 고르게 하는 선택지(고르면 같은 계획에 target을 넣어 다시 보낸다) */
-  pick?: { plan: QueryPlan; message: string; options: { id: string; label: string }[] };
+  /** slot: 고른 값을 넣을 칸(기본 target, 비교 카드의 두 번째 대상은 target_b) */
+  pick?: { plan: QueryPlan; message: string; options: { id: string; label: string }[]; slot?: string };
   /** 같은 답에서 도구를 더 불렀을 때의 나머지 결과 표 */
   extra?: ToolResultView[];
   /** 에이전트가 폼으로 받겠다고 한 것(카드와 미리 채운 칸). 답 말풍선 안에 빈 칸만 받는 폼으로 보인다(InlineForm) */
@@ -335,7 +336,7 @@ function runPlan(plan: QueryPlan, source: CardSource = "help", summary = "") {
       if (mine === epoch && r.conversation_id) useChat.setState({ conversationId: r.conversation_id });
       const res = r.result;
       if (res.status === "needs_input" && res.needs) {
-        reply({ text: res.needs.message, pick: { plan, message: res.needs.message, options: res.needs.options } });
+        reply({ text: res.needs.message, pick: { plan, message: res.needs.message, options: res.needs.options, slot: res.needs.slot } });
         return;
       }
       const stale = r.catalog_version && r.catalog_version !== CATALOG_VERSION && res.status !== "ok"
@@ -350,5 +351,6 @@ export function pickTarget(pick: NonNullable<Msg["pick"]>, opt: { id: string; la
   if (busy()) return;
   useChat.setState((s) => ({ messages: s.messages.map((x) => (x.pick === pick ? { ...x, pick: undefined } : x)) }));
   addMsg({ who: "user", text: opt.label });
-  runPlan({ ...pick.plan, args: { ...pick.plan.args, target: opt.id } }, "pick", opt.label); // 서버 기록에 '사용자가 고른 대상'으로 남는다
+  const slot = pick.slot === "target_b" ? "target_b" : "target"; // 서버가 정한 칸에만 넣는다(비교 카드의 두 번째 대상은 target_b)
+  runPlan({ ...pick.plan, args: { ...pick.plan.args, [slot]: opt.id } }, "pick", opt.label); // 서버 기록에 '사용자가 고른 대상'으로 남는다
 }

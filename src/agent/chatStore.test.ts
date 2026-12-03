@@ -213,3 +213,25 @@ describe("모델·서버 실패 안내(날것의 오류 대신)", () => {
     expect(friendlyError(new Error("로그인이 필요합니다"), "card")).toEqual({ text: "카드 실행 실패: 로그인이 필요합니다", offerCards: false });
   });
 });
+
+describe("후보 고르기 칸", () => {
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("비교 카드의 두 번째 대상 후보는 target_b 칸에 넣어 다시 보낸다(첫 대상 target은 그대로)", async () => {
+    const { pickTarget, postPlan, setAgentToken, useChat } = await load();
+    setAgentToken("dev-local");
+    const cmp: QueryPlan = { ...plan, card: "compare", args: { scope: "stack_selected", target: "S1:1", compare_by: "target", name_b: "가나" } };
+    vi.mocked(fetch)
+      .mockReturnValueOnce(ok({ result: { tool: "compare", status: "needs_input", title: "", columns: [], rows: [], summary: {}, meta: {}, notices: [], needs: { slot: "target_b", message: "비교할 두 번째 대상: 어느 사업장입니까?", options: [{ id: "S1", label: "가나에너지(주)" }] } }, text: "" }) as never)
+      .mockReturnValueOnce(ok({ result: { tool: "compare", status: "ok", title: "비교", columns: [], rows: [], summary: {}, meta: {}, notices: [] }, text: "비교" }) as never);
+    postPlan("가나에너지 1번 vs 가나", cmp, "help");
+    await flush();
+    const msgs = useChat.getState().messages;
+    const asked = msgs[msgs.length - 1];
+    expect(asked.pick?.slot).toBe("target_b");
+    pickTarget(asked.pick!, { id: "S1", label: "가나에너지(주)" });
+    await flush();
+    expect(bodyOf(1).plan.args).toMatchObject({ target: "S1:1", target_b: "S1" });
+  });
+});
