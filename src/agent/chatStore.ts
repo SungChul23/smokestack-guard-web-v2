@@ -77,8 +77,10 @@ export interface Msg {
 }
 /** 법령 답을 AI가 요약했나: 카드(engine=law_search) 또는 자유 입력에서 search_law 결과의 요약을 모델이 쓴 경우. 고정 답(원문 정리)은 아니다 */
 export function lawByAi(m: Msg): boolean {
-  if (m.engine === "law_search") return m.result?.status === "ok";
-  return [m.result, ...(m.extra ?? [])].some((r) => r?.tool === "search_law" && r.status === "ok" && !!(r.summary as { model?: unknown } | undefined)?.model);
+  // 카드(law_search)도 실제로 모델이 쓴 요약일 때만: 조문·용어 카드는 원문을 그대로 보여 주므로(2026-12-03) AI 표시를 붙이지 않는다
+  const byModel = (r: ToolResultView | undefined) => !!r && r.status === "ok" && !!(r.summary as { model?: unknown } | undefined)?.model;
+  if (m.engine === "law_search") return byModel(m.result);
+  return [m.result, ...(m.extra ?? [])].some((r) => r?.tool === "search_law" && byModel(r));
 }
 
 /** 화면이 아는 선택(지도에서 고른 사업장·굴뚝). 자유 입력은 이것을 서버에 보내지 않는다(대상은 말한 이름·직전 대화·즐겨찾기로만 정한다). */

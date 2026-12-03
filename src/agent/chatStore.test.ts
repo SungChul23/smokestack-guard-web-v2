@@ -176,7 +176,8 @@ describe("연결 요약·AI 표시", () => {
     const law = (model: string | null) => ({ tool: "search_law", status: "ok" as const, title: "t", columns: [], rows: [], summary: { model }, meta: {}, notices: [] });
     expect(lawByAi({ id: 1, who: "agent", text: "", result: { tool: "stack_value", status: "ok" as const, title: "t", columns: [], rows: [], summary: {}, meta: {}, notices: [] }, extra: [law("haiku")] })).toBe(true);
     expect(lawByAi({ id: 2, who: "agent", text: "", result: law(null) })).toBe(false);
-    expect(lawByAi({ id: 3, who: "agent", text: "", engine: "law_search", result: law(null) })).toBe(true);
+    expect(lawByAi({ id: 3, who: "agent", text: "", engine: "law_search", result: law(null) })).toBe(false); // 원문 그대로 보인 조문·용어 카드
+    expect(lawByAi({ id: 4, who: "agent", text: "", engine: "law_search", result: law("haiku") })).toBe(true);
   });
 });
 
