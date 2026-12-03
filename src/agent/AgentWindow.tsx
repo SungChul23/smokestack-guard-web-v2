@@ -13,7 +13,7 @@ import { useSelection } from "../state/selection";
 import CardLauncher from "./cards/CardLauncher";
 import ToolTable from "./cards/ToolTable";
 import { downloadCsv, printReport } from "./reportExport";
-import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, lawByAi, listConversations, loadConversation, sendSignal, showCards, startNewChat, useChat, type NextCard, type RecentConversation, type Step } from "./chatStore";
+import { CARD_URL, agentHeaders, openForm, pickTarget, postPlan, sendMessage, lawByAi, listConversations, loadConversation, replayTables, sendSignal, showCards, startNewChat, useChat, type NextCard, type RecentConversation, type Step } from "./chatStore";
 import InlineForm from "./cards/InlineForm";
 import { planFromPreset, planFromServer, type Picked } from "./cards/plan";
 import { chooseStarters, useScene } from "./starters";
@@ -477,6 +477,14 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                     <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{JSON.stringify(m.plan, null, 2)}</pre>
                   </details>
                 )}
+                {m.replay && m.replay.state !== "done" && (
+                  <div className={styles.chips}>
+                    <button type="button" className={styles.chip} disabled={m.replay.state === "loading"} onClick={() => void replayTables(m.id)}>
+                      {m.replay.state === "loading" ? "다시 조회하는 중…" : m.replay.state === "error" ? "표 다시 보기(다시 시도)" : "표 다시 보기"}
+                    </button>
+                  </div>
+                )}
+                {m.replay?.notes?.length ? <small>{m.replay.notes.join(" ")}</small> : null}
                 {m.offerCards && (
                   <div className={styles.chips}>
                     <button type="button" className={styles.chip} onClick={() => showCards(true)}>카드로 묻기(AI 없이 조회)</button>

@@ -269,4 +269,28 @@ describe("내 최근 대화 불러오기", () => {
     expect(await loadConversation("other")).toBe(false);
     expect(useChat.getState().conversationId).toBe("mine");
   });
+  it("법령 답은 저장된 근거 표를 바로 붙이고, 조회 답은 '표 다시 보기'로 그 자리에 표를 채운다", async () => {
+    const { loadConversation, replayTables, setAgentToken, useChat } = await load();
+    setAgentToken(jwt("user-A"));
+    const table = { tool: "rank", status: "ok", title: "어제 NOx 순위", columns: [], rows: [{ a: 1 }], summary: {}, meta: {}, notices: [] };
+    vi.mocked(fetch)
+      .mockReturnValueOnce(ok({ conversation_id: "c8", messages: [
+        { seq: 0, who: "user", text: "어제 NOx 제일 높은 곳" },
+        { seq: 1, who: "agent", text: "1위는 …", replays: [{ i: 0, title: "어제 NOx 순위" }], law: [] },
+        { seq: 3, who: "agent", text: "제16조 원문 …", replays: [], law: [{ title: "대기환경보전법 제16조", rows: [{ n: 1, source: "대기환경보전법 제16조", excerpt: "제16조(배출허용기준) …" }], notices: [] }] },
+      ] }) as never)
+      .mockReturnValueOnce(ok({ result: table, details: [], note: "그때 본 날(2026-12-02) 기준으로 다시 조회했습니다." }) as never);
+    await loadConversation("c8");
+    const [, rankMsg, lawMsg] = useChat.getState().messages;
+    expect(lawMsg.result?.rows[0]).toMatchObject({ source: "대기환경보전법 제16조" });
+    expect(lawMsg.replay).toBeUndefined();
+    expect(rankMsg.result).toBeUndefined();
+    expect(rankMsg.replay).toMatchObject({ seq: 1, state: "idle" });
+    await replayTables(rankMsg.id);
+    const after = useChat.getState().messages[1];
+    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/agent/conversations/c8/replay");
+    expect(bodyOf(1)).toEqual({ seq: 1, i: 0 });
+    expect(after.result?.title).toBe("어제 NOx 순위");
+    expect(after.replay).toMatchObject({ state: "done", notes: ["그때 본 날(2026-12-02) 기준으로 다시 조회했습니다."] });
+  });
 });

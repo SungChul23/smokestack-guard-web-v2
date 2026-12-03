@@ -74,6 +74,34 @@ export interface Msg {
   lead?: { by: string; text: string };
   /** AI(모델) 응답이 원활하지 않았다: 답 아래에 '카드로 묻기'를 보여 준다(카드는 AI 없이 조회) */
   offerCards?: boolean;
+  /** 불러온 대화의 '표 다시 보기': 서버가 저장한 실행 계획을 번호(seq·i)로 다시 조회한다(화면은 계획을 갖지 않는다) */
+  replay?: { seq: number; items: { i: number; title: string }[]; state: "idle" | "loading" | "done" | "error"; notes?: string[] };
+}
+
+interface StoredMessage {
+  seq: number;
+  who: "user" | "agent";
+  text: string;
+  replays?: { i: number; title: string }[];
+  law?: { title: string; rows: { n: number; source: string; excerpt: string }[]; notices: string[] }[];
+}
+
+/** 저장해 둔 법령 근거(번호·출처·원문 앞부분)를 표로. 모델·검색을 다시 부르지 않는다 */
+function lawView(l: NonNullable<StoredMessage["law"]>[number]): ToolResultView {
+  return {
+    tool: "search_law", status: "ok", title: `${l.title} · 근거`, summary: {}, meta: {}, notices: l.notices,
+    columns: [{ key: "n", label: "번호" }, { key: "source", label: "근거" }, { key: "excerpt", label: "원문(앞부분)" }],
+    rows: l.rows,
+  };
+}
+
+/** 저장된 말풍선 → 화면 말풍선. 법령 답은 근거 표를 바로 붙이고, 조회 답은 '표 다시 보기'를 단다 */
+export function restoreMessage(m: StoredMessage, id: number): Msg {
+  const out: Msg = { id, who: m.who, text: m.text, live: true, restored: true };
+  const law = (m.law ?? []).map(lawView);
+  if (law.length) { out.result = law[0]; if (law.length > 1) out.extra = law.slice(1); }
+  if (m.who === "agent" && m.replays?.length) out.replay = { seq: m.seq, items: m.replays, state: "idle" };
+  return out;
 }
 /** 법령 답을 AI가 요약했나: 카드(engine=law_search) 또는 자유 입력에서 search_law 결과의 요약을 모델이 쓴 경우. 고정 답(원문 정리)은 아니다 */
 export function lawByAi(m: Msg): boolean {
@@ -200,13 +228,39 @@ export async function loadConversation(conversationId: string): Promise<boolean>
   if (!CARD_URL || busy()) return false;
   const r = await fetch(`${CARD_URL}/agent/conversations/${encodeURIComponent(conversationId)}`, { headers: headers() });
   if (!r.ok) return false;
-  const body = (await r.json()) as { conversation_id: string; messages: { who: "user" | "agent"; text: string }[] };
+  const body = (await r.json()) as { conversation_id: string; messages: StoredMessage[] };
   resetChat();
-  const messages: Msg[] = body.messages.map((m, i) => ({ id: i + 1, who: m.who, text: m.text, live: true, restored: true }));
-  messages.push({ id: messages.length + 1, who: "agent", live: true, restored: true, text: "이전 대화를 불러왔습니다. 이어서 물어보시면 됩니다. 표와 그래프는 저장하지 않아 다시 물어보시면 보입니다." });
+  const messages: Msg[] = body.messages.map((m, i) => restoreMessage(m, i + 1));
+  messages.push({ id: messages.length + 1, who: "agent", live: true, restored: true, text: "이전 대화를 불러왔습니다. 이어서 물어보시면 됩니다. 표와 그래프는 저장하지 않으므로, 답 아래 '표 다시 보기'를 누르면 같은 조건으로 다시 조회합니다." });
   nextId = messages.length;
   useChat.setState({ messages, conversationId: body.conversation_id });
   return true;
+}
+
+/** 불러온 답의 '표 다시 보기': 저장된 계획을 서버가 다시 조회해 그 말풍선에 표를 채운다(대화 기록·꼬리물기 없음, 모델 호출 없음). */
+export async function replayTables(msgId: number): Promise<void> {
+  const { conversationId, messages } = useChat.getState();
+  const m = messages.find((x) => x.id === msgId);
+  if (!CARD_URL || !conversationId || !m?.replay || m.replay.state === "loading") return;
+  const rp = m.replay;
+  const patch = (p: Partial<Msg>) => useChat.setState((s) => ({ messages: s.messages.map((x) => (x.id === msgId ? { ...x, ...p } : x)) }));
+  patch({ replay: { ...rp, state: "loading" } });
+  const got: ToolResultView[] = [];
+  const notes: string[] = [];
+  let details: string[] = [];
+  for (const it of rp.items) {
+    try {
+      const r = await fetch(`${CARD_URL}/agent/conversations/${encodeURIComponent(conversationId)}/replay`, { method: "POST", headers: headers(), body: JSON.stringify({ seq: rp.seq, i: it.i }) });
+      if (!r.ok) { notes.push(`${it.title || "표"}: 다시 조회하지 못했습니다.`); continue; }
+      const b = (await r.json()) as { result: ToolResultView; details?: string[]; note?: string };
+      got.push(b.result);
+      if (b.note && !notes.includes(b.note)) notes.push(b.note);
+      if (got.length === 1 && b.details?.length) details = b.details;
+    } catch {
+      notes.push(`${it.title || "표"}: 다시 조회하지 못했습니다.`);
+    }
+  }
+  patch({ result: got[0], extra: got.slice(1), details: details.length ? details : undefined, replay: { ...rp, state: got.length ? "done" : "error", notes } });
 }
 
 /** 화면만 아는 반응(다르게 묻기·새 대화)을 서버 대화 기록의 마지막 답에 '검토 후보'로 남긴다(spec 323 계약 6절).
