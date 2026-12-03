@@ -71,6 +71,8 @@ export interface Msg {
   restored?: boolean;
   /** 자유 입력 답 맨 위의 연결 요약(spec 321 FR-11). by=model이면 AI가 결과만 보고 쓴 글, template이면 코드 틀 */
   lead?: { by: string; text: string };
+  /** AI(모델) 응답이 원활하지 않았다: 답 아래에 '카드로 묻기'를 보여 준다(카드는 AI 없이 조회) */
+  offerCards?: boolean;
 }
 /** 법령 답을 AI가 요약했나: 카드(engine=law_search) 또는 자유 입력에서 search_law 결과의 요약을 모델이 쓴 경우. 고정 답(원문 정리)은 아니다 */
 export function lawByAi(m: Msg): boolean {
@@ -196,6 +198,25 @@ export function startNewChat() {
 
 const busy = () => !!CARD_URL && useChat.getState().pending;
 
+/** 요청 시간 제한(ms). 서버는 질문 하나를 AGENT_TIME_BUDGET(25초) 안에 끝내고, ALB 대기 한도는 120초다. 그보다 오래 '생각중'을 띄우지 않는다 */
+export const REQUEST_TIMEOUT_MS = 60_000;
+
+/** 시간 제한이 걸린 POST. 넘으면 AbortError로 끝난다 */
+function postJson(url: string, body: unknown): Promise<Response> {
+  const ctl = new AbortController();
+  const t = window.setTimeout(() => ctl.abort(), REQUEST_TIMEOUT_MS);
+  return fetch(url, { method: "POST", headers: headers(), body: JSON.stringify(body), signal: ctl.signal }).finally(() => window.clearTimeout(t));
+}
+
+/** 서버 오류를 사용자에게 보일 문장으로(날것의 'Internal Server Error' 대신). 카드 안내가 필요하면 offerCards */
+export function friendlyError(e: Error, what: "ask" | "card"): { text: string; offerCards: boolean } {
+  const s = e.message;
+  if (e.name === "AbortError") return { text: "응답이 늦어 기다리지 않았습니다. 잠시 뒤 다시 시도해 주십시오." + (what === "ask" ? " 아래 카드로는 AI 없이 바로 조회할 수 있습니다." : ""), offerCards: what === "ask" };
+  if (/^(500|502|503|504)$/.test(s) || /Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|Failed to fetch|NetworkError/i.test(s))
+    return { text: "서버가 잠시 응답하지 않습니다. 잠시 뒤 다시 시도해 주십시오." + (what === "ask" ? " 아래 카드로도 확인할 수 있습니다." : ""), offerCards: what === "ask" };
+  return { text: `${what === "ask" ? "에이전트 호출" : "카드 실행"} 실패: ${s}`, offerCards: false };
+}
+
 /** 질문 보내기. 답이 오기 전에는 다음 질문을 받지 않는다. */
 export function sendMessage(text: string, ctx: ChatContext = { stackId: null, siteId: null }) {
   if (busy()) return;
@@ -262,11 +283,7 @@ function askServer(text: string, ctx: ChatContext) {
   const context = target ? { selectedTarget: target, selectionChanged: changed } : {};
   // 서버 대화 기록이 있으면 대화 id만 보낸다(직전 대화는 서버가 기록으로 만든다). 없으면(첫 질문·로컬) 지금처럼 직전 3턴을 보낸다.
   const cid = useChat.getState().conversationId;
-  fetch(`${CARD_URL}/agent/ask`, {
-    method: "POST",
-    headers: headers(),
-    body: JSON.stringify(cid ? { message: text, context, conversation_id: cid } : { message: text, context, history }),
-  })
+  postJson(`${CARD_URL}/agent/ask`, cid ? { message: text, context, conversation_id: cid } : { message: text, context, history })
     .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json().catch(() => null))?.detail ?? String(r.status)))))
     .then((r: AskReply) => {
       if (mine === epoch && r.conversation_id) useChat.setState({ conversationId: r.conversation_id });
@@ -280,9 +297,10 @@ function askServer(text: string, ctx: ChatContext) {
         form: r.form ? { card: r.form.card, args: r.form.args, missing: r.form.missing } : undefined,
         path: r.trace?.steps ?? [],
         lead: r.lead ? { by: r.lead.by, text: r.lead.text } : undefined,
+        offerCards: r.status === "unavailable" || r.status === "partial", // 서버가 모델 실패·시간 상한으로 안내·부분 답을 보냈다
       });
     })
-    .catch((e: Error) => reply({ text: `에이전트 호출 실패: ${e.message}` }));
+    .catch((e: Error) => reply(friendlyError(e, "ask")));
 }
 
 /** 카드 폼(또는 바로 보기)을 보냈을 때. 서버가 연결돼 있으면 도구를 실행하고, 아니면 만든 요청 계획만 보여 준다. */
@@ -310,7 +328,7 @@ function runPlan(plan: QueryPlan, source: CardSource = "help", summary = "") {
   };
   const cid = useChat.getState().conversationId;
   const body = { plan, seen, source, summary: summary.slice(0, 500), ...(cid ? { conversation_id: cid } : {}) };
-  fetch(`${CARD_URL}/agent/card`, { method: "POST", headers: headers(), body: JSON.stringify(body) })
+  postJson(`${CARD_URL}/agent/card`, body)
     .then(async (r) => (r.ok ? r.json() : Promise.reject(new Error((await r.json().catch(() => null))?.detail ?? String(r.status)))))
     .then((r: { result: ToolResultView; text: string; details?: string[]; engine?: Engine; catalog_version?: string; plan_key?: string | null; next?: NextCard | null; conversation_id?: string }) => {
       if (mine === epoch && r.plan_key && !seen.includes(r.plan_key)) seen = [...seen, r.plan_key].slice(-50);
@@ -324,7 +342,7 @@ function runPlan(plan: QueryPlan, source: CardSource = "help", summary = "") {
         ? "\n\n화면의 카드 목록이 서버와 다릅니다. 새로고침하면 맞춰집니다." : "";
       reply({ text: r.text + stale, result: res, plan, engine: r.engine, details: r.details?.length ? r.details : undefined, next: r.next ?? undefined });
     })
-    .catch((e: Error) => reply({ text: `카드 실행 실패: ${e.message}` }));
+    .catch((e: Error) => reply({ text: friendlyError(e, "card").text }));
 }
 
 /** 후보 중 하나를 골랐을 때: 같은 계획에 target을 넣어 다시 보낸다. */

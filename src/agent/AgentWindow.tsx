@@ -424,6 +424,11 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                     <pre style={{ whiteSpace: "pre-wrap", fontSize: 13 }}>{JSON.stringify(m.plan, null, 2)}</pre>
                   </details>
                 )}
+                {m.offerCards && (
+                  <div className={styles.chips}>
+                    <button type="button" className={styles.chip} onClick={() => showCards(true)}>카드로 묻기(AI 없이 조회)</button>
+                  </div>
+                )}
                 {m.path && <PathView steps={m.path} />}
                 {m.who === "agent" && !m.live && !m.plan && <small>화면 틀 미리보기입니다. 입력한 내용은 어디로도 전송되지 않습니다.</small>}
                 {m.next && m.id === messages[messages.length - 1]?.id && !pending && <NextCardView next={m.next} />}

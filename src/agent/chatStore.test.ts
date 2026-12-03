@@ -179,3 +179,37 @@ describe("연결 요약·AI 표시", () => {
     expect(lawByAi({ id: 3, who: "agent", text: "", engine: "law_search", result: law(null) })).toBe(true);
   });
 });
+
+describe("모델·서버 실패 안내(날것의 오류 대신)", () => {
+  beforeEach(() => { sessionStorage.clear(); vi.stubGlobal("fetch", vi.fn()); });
+  afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
+
+  it("서버 500이면 안내 문장과 '카드로 묻기'를 보여 준다", async () => {
+    const { sendMessage, setAgentToken, useChat } = await load();
+    setAgentToken("dev-local");
+    vi.mocked(fetch).mockReturnValue(Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ detail: "Internal Server Error" }) }) as never);
+    sendMessage("어제 초과", { stackId: null, siteId: null });
+    await flush();
+    const m = useChat.getState().messages[1];
+    expect(m.text).toContain("서버가 잠시 응답하지 않습니다");
+    expect(m.text).not.toContain("Internal Server Error");
+    expect(m.offerCards).toBe(true);
+  });
+
+  it("서버가 모델 실패로 안내(unavailable)·부분 답(partial)을 보내면 카드 안내를 붙인다", async () => {
+    const { sendMessage, setAgentToken, useChat } = await load();
+    setAgentToken("dev-local");
+    vi.mocked(fetch).mockReturnValue(reply({ status: "unavailable", text: "지금 AI 응답이 원활하지 않아" }) as never);
+    sendMessage("어제 초과", { stackId: null, siteId: null });
+    await flush();
+    expect(useChat.getState().messages[1].offerCards).toBe(true);
+  });
+
+  it("시간 제한(AbortError)·권한 오류를 나눠 안내한다", async () => {
+    const { friendlyError } = await load();
+    const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
+    expect(friendlyError(abort, "ask")).toMatchObject({ offerCards: true });
+    expect(friendlyError(abort, "ask").text).toContain("응답이 늦어");
+    expect(friendlyError(new Error("로그인이 필요합니다"), "card")).toEqual({ text: "카드 실행 실패: 로그인이 필요합니다", offerCards: false });
+  });
+});
