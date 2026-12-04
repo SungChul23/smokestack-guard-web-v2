@@ -95,8 +95,8 @@ describe("CardLauncher(도움말 시트 안의 폼)", () => {
 
   it("준비 중인 카드는 이유를 보여 주고 요청 계획은 만들 수 있다", async () => {
     const { user, onRun } = setup(picked);
-    await openCard(user, "굴뚝·사업장", /^경고 원인/);
-    expect(screen.getByText(/E 경고 판정 결과가 오면 실행됩니다/)).toBeInTheDocument();
+    await openCard(user, "점검", /^수집 상태/); // 경고 원인·곧 넘을 곳은 spec 324에서 연결됨
+    expect(screen.getByText(/B 수집 실행 기록가 오면 실행됩니다/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "요청 만들기" }));
     expect(onRun.mock.calls[0][1].readiness).toBe("waiting");
   });
