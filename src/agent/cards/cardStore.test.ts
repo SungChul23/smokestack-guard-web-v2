@@ -112,30 +112,18 @@ describe("자유 입력(askServer → /agent/ask)", () => {
   beforeEach(() => { vi.stubGlobal("fetch", vi.fn()); });
   afterEach(() => { vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
-  it("화면 선택: 고른 것이 없으면 보내지 않고, 직전 질문 뒤에 바뀌었으면 selectionChanged로 알린다(새 대화면 처음부터)", async () => {
-    const { sendMessage, resetChat, useChat } = await load("http://card.test");
+  it("화면 선택은 서버에 보내지 않는다(spec 325): 고른 굴뚝이 있어도 context는 비어 있다", async () => {
+    const { sendMessage } = await load("http://card.test");
     const body = (i: number) => JSON.parse(String((vi.mocked(fetch).mock.calls[i][1] as RequestInit).body)).context;
-    for (let i = 0; i < 5; i++) vi.mocked(fetch).mockReturnValueOnce(ok(reply()) as never);
-    sendMessage("지금 값", { stackId: null, siteId: null });
+    for (let i = 0; i < 2; i++) vi.mocked(fetch).mockReturnValueOnce(ok(reply()) as never);
+    sendMessage("지금 값", { stackId: "S1:3", siteId: "S1" });
     await flush();
-    expect(body(0)).toEqual({});
-    sendMessage("지금 값", { stackId: "S1:3", siteId: "S1" }); // 선택 없음 → 있음: 바뀜
+    sendMessage("사업장 전체", { stackId: null, siteId: "S2" });
     await flush();
-    expect(body(1)).toEqual({ selectedTarget: "S1:3", selectionChanged: true });
-    sendMessage("그럼 SOx는?", { stackId: "S1:3", siteId: "S1" }); // 그대로
-    await flush();
-    expect(body(2)).toEqual({ selectedTarget: "S1:3", selectionChanged: false });
-    sendMessage("사업장 전체", { stackId: null, siteId: "S2" }); // 사업장만 고름
-    await flush();
-    expect(body(3)).toEqual({ selectedTarget: "S2", selectionChanged: true });
-    resetChat();
-    expect(useChat.getState().messages).toEqual([]);
-    sendMessage("지금 값", { stackId: "S9:1", siteId: "S9" }); // 새 대화의 첫 질문은 '바뀜'이 아니다
-    await flush();
-    expect(body(4)).toEqual({ selectedTarget: "S9:1", selectionChanged: false });
+    expect([body(0), body(1)]).toEqual([{}, {}]);
   });
 
-  it("질문·화면 선택·직전 대화 요약과 로그인 토큰을 보내고, 결과 표와 지나온 단계를 보여 준다", async () => {
+  it("질문·직전 대화 요약과 로그인 토큰을 보내고, 결과 표와 지나온 단계를 보여 준다", async () => {
     const { sendMessage, setAgentToken, useChat } = await load("http://card.test");
     setAgentToken("tok-1");
     vi.mocked(fetch).mockReturnValueOnce(ok(reply()) as never);
@@ -145,19 +133,11 @@ describe("자유 입력(askServer → /agent/ask)", () => {
     const [url, init] = vi.mocked(fetch).mock.calls[0];
     expect(url).toBe("http://card.test/agent/ask");
     expect((init as RequestInit).headers).toMatchObject({ Authorization: "Bearer tok-1" });
-    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ message: "어제 NOx 초과한 곳", context: { selectedTarget: "S1:3", selectionChanged: false }, history: [] });
+    expect(JSON.parse(String((init as RequestInit).body))).toEqual({ message: "어제 NOx 초과한 곳", context: {}, history: [] });
     const last = lastMsg(useChat.getState().messages);
     expect(last.text).toContain("1곳") ;
     expect(last.result?.rows).toHaveLength(1);
     expect(last.path?.map((s) => s.stage)).toEqual(["정규식 가드", "모델 호출 1"]);
-  });
-
-  it("지도에서 고른 굴뚝을 서버에 보낸다(이름 없이 물을 때의 기본 대상, 결정 2026-12-01). 굴뚝을 안 골랐으면 사업장만 보낸다", async () => {
-    const { sendMessage } = await load("http://card.test");
-    vi.mocked(fetch).mockReturnValueOnce(ok(reply()) as never);
-    sendMessage("값", { stackId: null, siteId: "S1" });
-    const body = JSON.parse(String((vi.mocked(fetch).mock.calls[0][1] as RequestInit).body));
-    expect(body.context).toEqual({ selectedTarget: "S1", selectionChanged: false });
   });
 
   it("다음 질문에는 직전에 부른 도구와 칸, 답의 앞부분을 요약해 보낸다", async () => {

@@ -156,9 +156,9 @@ describe("요청 계획", () => {
   });
 
   it("준비 중인 카드는 무엇을 기다리는지 계획에 남긴다", () => {
-    const plan = buildPlan(card("alert_cause"), initForm(card("alert_cause"), picked), picked);
+    const plan = buildPlan(card("trust"), initForm(card("trust"), picked), picked); // alert_cause·forecast는 spec 324에서 연결됨
     expect(plan.readiness).toBe("waiting");
-    expect(plan.waitFor).toContain("E");
+    expect(plan.waitFor).toContain("C");
   });
 
   it("요약 문장은 기본값과 화면 선택을 밝힌다", () => {

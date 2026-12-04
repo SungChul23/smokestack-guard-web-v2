@@ -247,6 +247,7 @@ describe("내 최근 대화 불러오기", () => {
     vi.mocked(fetch)
       .mockReturnValueOnce(ok({ enabled: true, items: [{ conversation_id: "c7", title: "지금 NOx 값", started_at: "2026-12-03T10:00:00+00:00", last_at: "2026-12-03T10:05:00+00:00", turns: 2 }] }) as never)
       .mockReturnValueOnce(ok({ conversation_id: "c7", messages: [{ who: "user", text: "지금 NOx 값" }, { who: "agent", text: "가나에너지(주) 굴뚝 1 …" }] }) as never)
+      .mockReturnValueOnce(ok({ ok: true }) as never) // 이어 가기 시작(resume)
       .mockReturnValueOnce(reply({ conversation_id: "c7" }) as never);
     const list = await listConversations();
     expect(list.items[0].conversation_id).toBe("c7");
@@ -256,9 +257,10 @@ describe("내 최근 대화 불러오기", () => {
     expect(s.messages.map((m) => m.who)).toEqual(["user", "agent", "agent"]);
     expect(s.messages.every((m) => m.restored)).toBe(true);
     expect(s.messages[2].text).toContain("이전 대화를 불러왔습니다");
+    expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("/agent/conversations/c7/resume"); // 불러온 지점부터 맥락을 새로(결정 A)
     sendMessage("그럼 SOx는?", { stackId: null, siteId: null });
     await flush();
-    expect(bodyOf(2)).toMatchObject({ message: "그럼 SOx는?", conversation_id: "c7" });
+    expect(bodyOf(3)).toMatchObject({ message: "그럼 SOx는?", conversation_id: "c7" });
   });
 
   it("남의 대화·지워진 대화(404)는 불러오지 않고 지금 대화를 그대로 둔다", async () => {
@@ -279,6 +281,7 @@ describe("내 최근 대화 불러오기", () => {
         { seq: 1, who: "agent", text: "1위는 …", replays: [{ i: 0, title: "어제 NOx 순위" }], law: [] },
         { seq: 3, who: "agent", text: "제16조 원문 …", replays: [], law: [{ title: "대기환경보전법 제16조", rows: [{ n: 1, source: "대기환경보전법 제16조", excerpt: "제16조(배출허용기준) …" }], notices: [] }] },
       ] }) as never)
+      .mockReturnValueOnce(ok({ ok: true }) as never) // resume
       .mockReturnValueOnce(ok({ result: table, details: [], note: "그때 본 날(2026-12-02) 기준으로 다시 조회했습니다." }) as never);
     await loadConversation("c8");
     const [, rankMsg, lawMsg] = useChat.getState().messages;
@@ -288,8 +291,8 @@ describe("내 최근 대화 불러오기", () => {
     expect(rankMsg.replay).toMatchObject({ seq: 1, state: "idle" });
     await replayTables(rankMsg.id);
     const after = useChat.getState().messages[1];
-    expect(String(vi.mocked(fetch).mock.calls[1][0])).toContain("/agent/conversations/c8/replay");
-    expect(bodyOf(1)).toEqual({ seq: 1, i: 0 });
+    expect(String(vi.mocked(fetch).mock.calls[2][0])).toContain("/agent/conversations/c8/replay");
+    expect(bodyOf(2)).toEqual({ seq: 1, i: 0 });
     expect(after.result?.title).toBe("어제 NOx 순위");
     expect(after.replay).toMatchObject({ state: "done", notes: ["그때 본 날(2026-12-02) 기준으로 다시 조회했습니다."] });
   });

@@ -131,7 +131,6 @@ export function openForm(card: string, args: Record<string, Value> = {}) {
 let nextId = 0;
 let timers: number[] = [];
 let epoch = 0; // 새 대화로 초기화하면 올라간다. 초기화 전에 보낸 요청의 늦은 응답은 버린다.
-let lastAskTarget: string | null | undefined; // 직전 자유 입력 때의 화면 선택(undefined = 이번 대화에서 아직 묻지 않음)
 
 const addMsg = (m: Omit<Msg, "id">) => useChat.setState((s) => ({ messages: [...s.messages, { id: ++nextId, ...m }] }));
 
@@ -207,7 +206,6 @@ export function resetChat() {
   for (const t of timers) window.clearTimeout(t);
   timers = [];
   nextId = 0;
-  lastAskTarget = undefined;
   seen = [];
   useChat.setState({ messages: [], pending: false, conversationId: undefined, formRequest: undefined, cardsOpen: false });
   clearChatSession();
@@ -231,9 +229,11 @@ export async function loadConversation(conversationId: string): Promise<boolean>
   const body = (await r.json()) as { conversation_id: string; messages: StoredMessage[] };
   resetChat();
   const messages: Msg[] = body.messages.map((m, i) => restoreMessage(m, i + 1));
-  messages.push({ id: messages.length + 1, who: "agent", live: true, restored: true, text: "이전 대화를 불러왔습니다. 이어서 물어보시면 됩니다. 표와 그래프는 저장하지 않으므로, 답 아래 '표 다시 보기'를 누르면 같은 조건으로 다시 조회합니다." });
+  messages.push({ id: messages.length + 1, who: "agent", live: true, restored: true, text: "이전 대화를 불러왔습니다. 표는 답 아래 '표 다시 보기'로 그때 기준으로 다시 볼 수 있습니다. 새 질문은 굴뚝·사업장 이름을 넣어 물어 주십시오(다시 연 표는 '2위'처럼 가리켜도 됩니다)." });
   nextId = messages.length;
   useChat.setState({ messages, conversationId: body.conversation_id });
+  // 이어 가기 시작(결정 A): 서버는 이 지점 뒤의 턴과 다시 연 표만 다음 질문의 맥락으로 쓴다. 실패해도 화면은 그대로
+  await fetch(`${CARD_URL}/agent/conversations/${encodeURIComponent(body.conversation_id)}/resume`, { method: "POST", headers: headers() }).catch(() => undefined);
   return true;
 }
 
@@ -348,7 +348,7 @@ export function historyOf(messages: Msg[]) {
 }
 
 /** 자유 입력: 서버(/agent/ask)가 가드 → 모델이 도구 선택 → 코드 검사 → 도구 실행 → 출력을 하고, 지나온 단계를 trace로 돌려준다. */
-function askServer(text: string, ctx: ChatContext) {
+function askServer(text: string, _ctx: ChatContext) {
   const mine = epoch;
   useChat.setState({ pending: true });
   const reply = (m: Omit<Msg, "id" | "who">) => {
@@ -357,11 +357,9 @@ function askServer(text: string, ctx: ChatContext) {
     addMsg({ who: "agent", live: true, ...m });
   };
   const history = historyOf(useChat.getState().messages.slice(0, -1)); // 방금 한 질문은 뺀다
-  // 화면에서 고른 대상: 질문에 이름이 없을 때의 기본 대상(우선순위는 서버 prompt.py 규칙 3). 직전 질문 뒤에 바뀌었으면 알린다.
-  const target = ctx.stackId ?? ctx.siteId ?? null;
-  const changed = lastAskTarget !== undefined && history.length > 0 && target !== lastAskTarget;
-  lastAskTarget = target;
-  const context = target ? { selectedTarget: target, selectionChanged: changed } : {};
+  // 화면 선택은 서버에 보내지 않는다(spec 325, 2026-12-04): 대상은 질문 글의 이름·직전 대화로만 정한다.
+  // 서랍의 '이 굴뚝으로 묻기'로 열면 입력칸에 그 이름을 회색 제안으로 보여 주고(AgentWindow), 받아들인 이름만 질문 글로 간다.
+  const context = {};
   // 서버 대화 기록이 있으면 대화 id만 보낸다(직전 대화는 서버가 기록으로 만든다). 없으면(첫 질문·로컬) 지금처럼 직전 3턴을 보낸다.
   const cid = useChat.getState().conversationId;
   postJson(`${CARD_URL}/agent/ask`, cid ? { message: text, context, conversation_id: cid } : { message: text, context, history })
@@ -378,7 +376,7 @@ function askServer(text: string, ctx: ChatContext) {
         form: r.form ? { card: r.form.card, args: r.form.args, missing: r.form.missing } : undefined,
         path: r.trace?.steps ?? [],
         lead: r.lead ? { by: r.lead.by, text: r.lead.text } : undefined,
-        offerCards: r.status === "unavailable" || r.status === "partial", // 서버가 모델 실패·시간 상한으로 안내·부분 답을 보냈다
+        offerCards: r.status === "unavailable" || r.status === "partial" || r.status === "limited", // 서버가 모델 실패·시간 상한·호출 상한으로 안내·부분 답을 보냈다(카드는 모델 없이 된다)
       });
     })
     .catch((e: Error) => reply(friendlyError(e, "ask")));
