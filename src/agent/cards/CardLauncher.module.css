@@ -1,0 +1,132 @@
+
+/* 도움말 시트('?'): 입력창 위로 올라온다. 평소에는 없다 */
+.sheet {
+  flex: none;
+  max-height: 70%;
+  overflow-y: auto;
+  padding: 10px 14px 12px;
+  border-top: 1px solid var(--line);
+  border-radius: 14px 14px 0 0;
+  background: var(--panel);
+  animation: sheetUp 0.22s ease-out both;
+}
+@keyframes sheetUp { from { transform: translateY(12px); opacity: 0; } to { transform: none; opacity: 1; } }
+.topActions { display: inline-flex; gap: 2px; }
+.helpList { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.helpRow { display: grid; gap: 6px; padding: 8px 0; border-top: 1px solid var(--line); }
+.helpRow:first-child { border-top: 0; }
+.helpHead { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+.helpHead strong { font-size: 14px; }
+.helpHead small { color: var(--muted); font-size: 13px; }
+.helpChips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chipCard {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 6px 10px; border: 1px solid var(--line); border-radius: 8px;
+  background: none; color: var(--ink); font: inherit; font-size: 13px; cursor: pointer;
+}
+.chipCard:hover { border-color: var(--accent); }
+.badgeWait { font-style: normal; color: var(--muted); font-size: 13px; }
+.more { border: 0; background: none; color: var(--accent); font: inherit; font-size: 13px; cursor: pointer; padding: 6px 4px; }
+.topRow { display: flex; align-items: center; justify-content: space-between; margin-bottom: 6px; font-size: 13px; }
+.toggle { border: 0; background: none; color: var(--muted); font: inherit; font-size: 13px; cursor: pointer; padding: 4px 6px; border-radius: 8px; }
+.toggle:hover { color: var(--ink); background: color-mix(in srgb, var(--accent) 10%, transparent); }
+/* 말풍선 안의 폼(정보가 부족할 때): 잠긴 값은 보여 주기만 한다 */
+.inline { margin-top: 8px; }
+.lockedList { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.locked { display: inline-flex; align-items: baseline; gap: 6px; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; font-size: 13px; background: color-mix(in srgb, var(--panel) 80%, var(--bg)); }
+.locked span { color: var(--muted); }
+.locked em { font-style: normal; color: var(--muted); font-size: 13px; }
+.inlineActions { position: static; margin: 12px 0 0; padding: 0; border: 0; background: none; gap: 8px; }
+.ghost { padding: 8px 14px; border: 1px solid var(--line); border-radius: 10px; background: none; color: var(--ink); font: inherit; cursor: pointer; }
+.ghost:disabled, .run:disabled { opacity: 0.55; cursor: default; }
+
+
+
+
+.form {
+  margin-top: 10px;
+  padding: 10px 12px 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--panel);
+}
+.formHead { display: flex; align-items: center; justify-content: space-between; }
+.formHead h4 { margin: 0; font-size: 15px; }
+.note { margin: 6px 0 2px; color: var(--muted); font-size: 13px; line-height: 1.45; }
+
+.field { margin-top: 10px; display: grid; gap: 5px; }
+.label { font-size: 13px; font-weight: 600; display: flex; align-items: baseline; gap: 6px; }
+.source { font-weight: 400; font-size: 13px; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; padding: 0 5px; }
+.choices { display: flex; flex-wrap: wrap; gap: 6px; }
+.choice {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: flex-start;
+  padding: 6px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+.choice small { color: var(--muted); font-size: 13px; }
+.choice[aria-checked="true"] { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 20%, var(--panel)); font-weight: 600; }
+.choice:disabled { opacity: 0.55; cursor: not-allowed; }
+.input {
+  width: 100%;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-size: 14px;
+  box-sizing: border-box;
+}
+.hint { color: var(--muted); font-size: 13px; }
+.warn { color: var(--lv-warn, #e0a030); font-size: 13px; }
+.errors { margin: 10px 0 0; padding: 8px 10px 8px 24px; border-radius: 8px; background: color-mix(in srgb, var(--lv-warn, #e0a030) 14%, var(--panel)); font-size: 13px; line-height: 1.5; }
+
+/* '보기' 버튼은 폼이 길어도 카드 영역 아래에 붙어 있게 한다(스크롤하지 않아도 누를 수 있다) */
+.actions {
+  position: sticky;
+  bottom: -10px; /* .root 아래 여백만큼 내려 영역 끝에 붙인다 */
+  margin: 12px -12px -12px;
+  padding: 10px 12px;
+  display: flex;
+  justify-content: flex-end;
+  border-top: 1px solid var(--line);
+  border-radius: 0 0 12px 12px;
+  background: var(--panel);
+}
+.run {
+  padding: 8px 16px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--accent);
+  color: #fff;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .cat, .card, .choice { transition: border-color 0.12s ease, background 0.12s ease; }
+}
+
+/* AI 요약 표시: 이 카드는 문서를 찾은 뒤 모델이 요약한다(나머지 카드는 모델을 부르지 않는다) */
+.badgeAi {
+  align-self: flex-start;
+  padding: 1px 7px;
+  border: 1px solid var(--accent);
+  border-radius: 999px;
+  color: var(--accent);
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+}
+/* 선택지 묶음(규정 바로 보기처럼 선택지가 많은 칸) */
+.choiceRow { display: contents; }
+.choiceGroup { display: flex; flex-wrap: wrap; gap: 6px; width: 100%; align-items: center; }
+.groupLabel { width: 100%; color: var(--muted); font-size: 13px; font-weight: 700; }

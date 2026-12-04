@@ -11,6 +11,8 @@ const trend = read("src/dashboard/TrendChart.module.css");
 const clock = read("src/map/MapClock.module.css");
 const mapPanel = read("src/map/MapPanel.module.css");
 const agentWindow = read("src/agent/AgentWindow.module.css");
+const cardLauncher = read("src/agent/cards/CardLauncher.module.css");
+const toolTable = read("src/agent/cards/ToolTable.module.css");
 const naverMap = read("src/map/naver/NaverMap.module.css");
 
 const FILES: Record<string, string> = {
@@ -20,6 +22,8 @@ const FILES: Record<string, string> = {
   "MapClock.module.css": clock,
   "MapPanel.module.css": mapPanel,
   "AgentWindow.module.css": agentWindow,
+  "CardLauncher.module.css": cardLauncher,
+  "ToolTable.module.css": toolTable,
   "NaverMap.module.css": naverMap,
 };
 const MIN_PX = 13;

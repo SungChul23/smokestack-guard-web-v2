@@ -133,6 +133,52 @@
   white-space: nowrap;
   flex-shrink: 0;
 }
+.contextHint {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 13px;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 새 답의 표·버튼: 글이 다 나온 뒤 살짝 떠오른다 */
+.rise { animation: agentRise 0.28s ease-out both; }
+@keyframes agentRise { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .rise { animation: none; } }
+
+/* 첫 화면 카드 3장(상황이 고른다): 한 줄 제목 + 한 줄 조건 + 오른쪽 화살표, 숫자는 굵게 */
+.starters { display: grid; gap: 8px; width: 100%; max-width: 420px; margin-top: 6px; }
+.starter {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px;
+  background: var(--panel); color: var(--ink); font: inherit; text-align: left; cursor: pointer;
+}
+.starter:hover { border-color: var(--accent); }
+.starterText { display: grid; gap: 2px; min-width: 0; }
+.starterText strong { font-size: 14px; }
+.starterText small { color: var(--muted); font-size: 13px; }
+.starterCount { color: var(--lv-exceed, #e5484d); font-weight: 800; }
+.starterArrow { color: var(--muted); font-size: 18px; }
+.starterError { margin: 4px 0 0; color: var(--lv-warn, #e0a030); font-size: 13px; }
+/* 꼬리물기 한 장: 답보다 한 단계 옅은 배경 */
+/* 꼬리물기: 답 아래 한 줄짜리 알약. 줄을 누르면 실행, 끝의 아이콘은 조건 바꾸기 */
+.next { display: flex; align-items: center; gap: 4px; margin-top: 8px; max-width: 100%; }
+.nextRun {
+  display: inline-flex; align-items: center; gap: 6px; min-width: 0; max-width: 100%;
+  padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px;
+  background: color-mix(in srgb, var(--panel) 70%, var(--bg)); color: var(--ink);
+  font: inherit; font-size: 13px; cursor: pointer; text-align: left;
+}
+.nextRun:hover { border-color: var(--accent); }
+.nextLabel { flex: none; color: var(--accent); font-weight: 700; }
+.nextTitle { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nextArrow { flex: none; color: var(--muted); }
+.nextEdit { flex: none; display: grid; place-items: center; width: 26px; height: 26px; border: 0; border-radius: 50%; background: none; color: var(--muted); cursor: pointer; }
+.nextEdit:hover { color: var(--ink); background: color-mix(in srgb, var(--accent) 12%, transparent); }
+.nextEdit svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; }
+/* 입력창 왼쪽 '?': 도움말 시트 */
+.help { flex: none; width: 32px; height: 32px; border-radius: 50%; font-weight: 800; font-size: 15px; align-self: center; }
+.chip:disabled { opacity: 0.5; cursor: default; }
 
 /* 대화 영역 */
 .log { flex: 1; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 18px 16px; }
@@ -265,3 +311,22 @@
 }
 
 @container (max-width: 380px) { .roamText { display: none; } }
+
+.path { margin-top: 8px; padding: 8px 10px; border: 1px dashed var(--line); border-radius: 8px; font-size: 13px; line-height: 1.5; color: var(--muted); }
+.path strong { display: block; color: var(--ink); font-weight: 600; margin-bottom: 2px; }
+.path ol { margin: 0; padding-left: 18px; }
+.path em { font-style: normal; color: var(--muted); }
+
+/* 운영 요약 리포트의 '자세히 보기'(섹션 전체 문장 + 표). 내려받기 전에는 짧은 요약만 펼쳐 둔다 */
+.more { margin-top: 6px; }
+.more summary { cursor: pointer; font-size: 13px; opacity: 0.85; }
+.more p { margin-top: 6px; }
+
+/* 내 최근 대화(spec 323 후속) */
+.recent { margin: 0 12px 8px; padding: 10px 12px; border: 1px solid var(--line, rgba(127,127,127,.3)); border-radius: 10px; background: var(--panel, rgba(127,127,127,.06)); max-height: 260px; overflow: auto; }
+.recent p { margin: 6px 0 0; font-size: 13px; opacity: .8; }
+.recent ul { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 4px; }
+.recent li button { width: 100%; text-align: left; display: flex; justify-content: space-between; gap: 8px; padding: 6px 8px; border: 0; border-radius: 6px; background: transparent; color: inherit; cursor: pointer; font: inherit; }
+.recent li button:hover { background: rgba(127,127,127,.12); }
+.recent li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recent li small { flex: none; opacity: .7; }

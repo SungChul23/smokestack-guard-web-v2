@@ -14,6 +14,7 @@ export default defineConfig({
   },
   test: {
     environment: "jsdom",
+    env: { VITE_AGENT_URL: "", VITE_CARD_URL: "", VITE_DEV_LOGIN: "", VITE_DATA_SOURCE: "" }, // 개발자 .env.local의 에이전트·카드 서버 주소·로그인 우회·데이터 출처가 시험에 섞이지 않게 한다
     setupFiles: ["./src/test/setup.ts"],
     css: { modules: { classNameStrategy: "non-scoped" } },
   },

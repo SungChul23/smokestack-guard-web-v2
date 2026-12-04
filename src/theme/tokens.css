@@ -167,9 +167,12 @@
 :root[data-doc-hidden="true"] *,
 :root[data-doc-hidden="true"] *::before,
 :root[data-doc-hidden="true"] *::after {
+  /* 효과 끔·움직임 줄이기·탭 숨김: 애니메이션을 곧바로 끝난 모습으로 둔다.
+     멈춤(paused)을 쓰면 지연(animation-delay)이 있는 등장 애니메이션이 시작 전 모습(opacity 0)에 멈춰
+     지도·단계 카드가 보이지 않는다(2026-12-01 확인). 그래서 멈추지 않고 지연을 없애 바로 끝나게 한다. */
   animation-duration: 0.001ms !important;
+  animation-delay: 0s !important;
   animation-iteration-count: 1 !important;
-  animation-play-state: paused !important;
   transition-duration: 0ms !important;
 }
 

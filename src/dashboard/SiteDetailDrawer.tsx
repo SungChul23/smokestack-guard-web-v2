@@ -7,6 +7,9 @@ import { useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboa
 import { formatSlot, siteStateAt, type DayData, type Site } from "../data/model";
 import { labelOf } from "../logic/status";
 import { isPreviewMode } from "../preview/mode"; // PREVIEW-ONLY
+import { drawerCardOf, stackStateOf } from "../agent/starters";
+import { planFromPreset } from "../agent/cards/plan";
+import { postPlan } from "../agent/chatStore";
 import { useSelection } from "../state/selection";
 import { CloseIcon } from "./icons";
 import LevelMark from "./LevelMark";
@@ -45,12 +48,14 @@ interface Props {
   site: Site;
   sites: ReadonlyArray<Site>;
   day: DayData;
+  /** 추세 그래프에만 쓰는 시계열(굴뚝의 쌓인 이력을 붙인 것). 없으면 day */
+  chartDay?: DayData;
   slot: number;
   onClose: () => void;
   onAskAi?: (ctx: SiteAiContext) => void;
 }
 
-export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAskAi }: Props) {
+export default function SiteDetailDrawer({ site, sites, day, chartDay, slot, onClose, onAskAi }: Props) {
   const openTabs = useSelection((s) => s.openTabs);
   const selectSite = useSelection((s) => s.selectSite);
   const selectStack = useSelection((s) => s.selectStack);
@@ -123,11 +128,20 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
   const aiSummary = `${site.name} (${shortRegion(site)}) · 굴뚝 ${activeStack ?? "—"} · ${levelText}${
     detail.ratio !== null ? ` (${worstPollutantText} ${worstRatioText})` : ""
   }`;
-  const aiStarters = [
-    `${site.name} 최근 6시간 추세를 요약해 줘`,
-    `굴뚝 ${activeStack ?? "1"} ${worstPollutantText || "NOx"} 상승 원인 점검 항목은?`,
-    `${shortRegion(site)} 인근 사업장 현황과 비교해 줘`,
-  ];
+  // 서랍 카드 1장(카드노출_추천방향 3장): 이 굴뚝 상태가 초과·근접이면 '언제부터 올랐나', 값이 끊겼으면 '언제부터 끊겼나', 정상이면 없음.
+  // 카드로 바로 실행한다(모델 호출 없음). 한 장 요약은 서랍 자체가 보여 주므로 두지 않는다.
+  const picked = { siteId: site.id, stackCode: activeStack ? String(activeStack) : null };
+  const activeKey = site.stacks.find((s) => s.code === activeStack)?.key ?? null;
+  const drawerCard = drawerCardOf(stackStateOf(day, activeKey));
+  const [quickError, setQuickError] = useState<string | null>(null);
+  const runDrawerCard = () => {
+    if (!drawerCard) return;
+    const made = planFromPreset(drawerCard, picked);
+    if ("error" in made) { setQuickError(made.error); return; }
+    setQuickError(null);
+    triggerAi(); // 에이전트 창을 연다
+    postPlan(`${made.summary} — ${site.name}${picked.stackCode ? ` 굴뚝 ${picked.stackCode}` : ""}`, made.plan, "drawer");
+  };
 
   const triggerAi = (prompt?: string) => {
     onAskAi?.({
@@ -320,7 +334,7 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
         {tab === "trend" && (
           <TrendChart
             site={site}
-            day={day}
+            day={chartDay ?? day}
             hideHeader
             animateKey={`${site.id}:${tab}`}
           />
@@ -413,22 +427,16 @@ export default function SiteDetailDrawer({ site, sites, day, slot, onClose, onAs
               </div>
             )}
 
-            <div className={styles.aiStarters}>
-              <span className={styles.kpiLabel}>빠른 질문</span>
-              {aiStarters.map((q) => (
-                <button
-                  key={q}
-                  type="button"
-                  className={styles.aiStarterBtn}
-                  onClick={() => triggerAi(q)}
-                >
-                  {q}
-                </button>
-              ))}
-            </div>
+            {drawerCard && (
+              <button type="button" className={styles.aiStarterBtn} onClick={runDrawerCard} title={drawerCard.hint}>
+                <strong>{drawerCard.title}</strong>
+                {drawerCard.hint && <small> · {drawerCard.hint}</small>}
+              </button>
+            )}
+            {quickError && <small role="alert">{quickError}</small>}
 
             <button type="button" className={styles.aiOpenBtn} onClick={() => triggerAi()}>
-              이 사업장으로 AI 에이전트 창 열기
+              이 굴뚝으로 묻기 →
             </button>
           </div>
         )}

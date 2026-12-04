@@ -1,0 +1,6 @@
+.wrap { margin-top: 8px; max-height: 280px; overflow: auto; border: 1px solid var(--line); border-radius: 8px; }
+.table { width: 100%; border-collapse: collapse; font-size: 13px; }
+.caption { padding: 6px 8px; text-align: left; font-weight: 700; color: var(--muted); font-size: 13px; }
+.table th, .table td { padding: 5px 8px; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
+.table th { position: sticky; top: 0; background: var(--panel); font-weight: 600; }
+.table td[data-num] { text-align: right; font-variant-numeric: tabular-nums; }
