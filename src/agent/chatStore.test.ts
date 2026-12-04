@@ -171,6 +171,16 @@ describe("연결 요약·AI 표시", () => {
     expect(h[0].result).not.toContain("넘지 않았습니다");
   });
 
+  it("자유 입력 답에도 꼬리물기 카드가 오면 받아 둔다(2026-12-04)", async () => {
+    const { sendMessage, setAgentToken, useChat } = await load();
+    setAgentToken("dev-local");
+    const next = { title: "가나에너지(주) 굴뚝 1 24시간 추이", reason: "흐름으로 보기", plan: { card: "trend", args: { period: "h24" } }, key: "k1" };
+    vi.mocked(fetch).mockReturnValue(reply({ text: "가나에너지(주) 굴뚝 1\nNOx 20.00 ppm", plan: { card: "value", args: {} }, next }) as never);
+    sendMessage("가나에너지 1번 지금 값", { stackId: null, siteId: null });
+    await flush();
+    expect(useChat.getState().messages[1].next).toEqual(next);
+  });
+
   it("법령 요약을 AI가 썼는지: 카드는 engine, 자유 입력은 search_law 결과의 model로 본다(고정 답은 아님)", async () => {
     const { lawByAi } = await load();
     const law = (model: string | null) => ({ tool: "search_law", status: "ok" as const, title: "t", columns: [], rows: [], summary: { model }, meta: {}, notices: [] });
@@ -211,6 +221,8 @@ describe("모델·서버 실패 안내(날것의 오류 대신)", () => {
     const abort = Object.assign(new Error("aborted"), { name: "AbortError" });
     expect(friendlyError(abort, "ask")).toMatchObject({ offerCards: true });
     expect(friendlyError(abort, "ask").text).toContain("응답이 늦어");
+    expect(friendlyError(abort, "card")).toMatchObject({ offerCards: true }); // 카드가 늦어도 다른 카드를 고를 수 있게
+    expect(friendlyError(abort, "card").text).toContain("범위를 좁히거나");
     expect(friendlyError(new Error("로그인이 필요합니다"), "card")).toEqual({ text: "카드 실행 실패: 로그인이 필요합니다", offerCards: false });
   });
 });

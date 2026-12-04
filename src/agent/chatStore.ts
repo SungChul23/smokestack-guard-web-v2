@@ -292,7 +292,8 @@ function postJson(url: string, body: unknown): Promise<Response> {
 /** 서버 오류를 사용자에게 보일 문장으로(날것의 'Internal Server Error' 대신). 카드 안내가 필요하면 offerCards */
 export function friendlyError(e: Error, what: "ask" | "card"): { text: string; offerCards: boolean } {
   const s = e.message;
-  if (e.name === "AbortError") return { text: "응답이 늦어 기다리지 않았습니다. 잠시 뒤 다시 시도해 주십시오." + (what === "ask" ? " 아래 카드로는 AI 없이 바로 조회할 수 있습니다." : ""), offerCards: what === "ask" };
+  // 카드도 늦으면 다른 카드를 고를 수 있게 카드 버튼을 보인다(2026-12-04: 사업장 범위 판정 카드가 늦어 고를 것이 없었다)
+  if (e.name === "AbortError") return { text: "응답이 늦어 기다리지 않았습니다. 잠시 뒤 다시 시도해 주십시오." + (what === "ask" ? " 아래 카드로는 AI 없이 바로 조회할 수 있습니다." : " 범위를 좁히거나(굴뚝 하나·지역) 아래에서 다른 카드를 골라 주십시오."), offerCards: true };
   if (/^(500|502|503|504)$/.test(s) || /Internal Server Error|Bad Gateway|Service Unavailable|Gateway Timeout|Failed to fetch|NetworkError/i.test(s))
     return { text: "서버가 잠시 응답하지 않습니다. 잠시 뒤 다시 시도해 주십시오." + (what === "ask" ? " 아래 카드로도 확인할 수 있습니다." : ""), offerCards: what === "ask" };
   return { text: `${what === "ask" ? "에이전트 호출" : "카드 실행"} 실패: ${s}`, offerCards: false };
@@ -322,6 +323,8 @@ interface AskReply {
   conversation_id?: string;
   /** 연결 요약(여러 결과가 모두 정상일 때만 온다) */
   lead?: { by: string; text: string } | null;
+  /** 꼬리물기 카드 1장(카드 경로와 같은 규칙, 2026-12-04부터 자유 입력 답에도 온다) */
+  next?: NextCard | null;
 }
 
 /** 서버가 직전 대화를 이어서 읽도록 보내는 요약: 마지막 3번의 (질문 · 부른 도구와 칸 · 답 앞부분). 카드로 물은 것도 포함한다. */
@@ -376,6 +379,7 @@ function askServer(text: string, _ctx: ChatContext) {
         form: r.form ? { card: r.form.card, args: r.form.args, missing: r.form.missing } : undefined,
         path: r.trace?.steps ?? [],
         lead: r.lead ? { by: r.lead.by, text: r.lead.text } : undefined,
+        next: r.next ?? undefined,
         offerCards: r.status === "unavailable" || r.status === "partial" || r.status === "limited", // 서버가 모델 실패·시간 상한·호출 상한으로 안내·부분 답을 보냈다(카드는 모델 없이 된다)
       });
     })
