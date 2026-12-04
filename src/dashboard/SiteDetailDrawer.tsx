@@ -42,6 +42,8 @@ export interface SiteAiContext {
   stackCode: string | null;
   summary: string;
   initialPrompt?: string;
+  /** '이 굴뚝으로 묻기'를 누른 때(ms). 에이전트 입력칸의 회색 이름 제안은 이 값이 바뀔 때만 뜬다(spec 325) */
+  askNonce?: number;
 }
 
 interface Props {
@@ -150,6 +152,7 @@ export default function SiteDetailDrawer({ site, sites, day, chartDay, slot, onC
       stackCode: activeStack,
       summary: aiSummary,
       initialPrompt: prompt,
+      askNonce: Date.now(),
     });
   };
 

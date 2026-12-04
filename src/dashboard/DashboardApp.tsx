@@ -112,6 +112,7 @@ export default function DashboardApp({ load, accessToken, ...props }: Props) {
       stackCode: code,
       summary: asked && asked.stackCode === code ? asked.summary : `굴뚝 ${code ?? "—"}`,
       initialPrompt: asked?.initialPrompt,
+      askNonce: asked?.askNonce,
     };
   }, [selected, stackCode, states, agentSiteContext]);
   // 에이전트 첫 화면 카드 3장이 쓸 지금 상황: 고른 굴뚝의 상태, 지도 자료로 센 지금 초과·근접 굴뚝 수, 즐겨찾기 여부

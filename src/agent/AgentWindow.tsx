@@ -69,6 +69,8 @@ export interface AgentSiteContext {
   stackCode: string | null;
   summary: string;
   initialPrompt?: string;
+  /** 서랍의 '이 굴뚝으로 묻기'를 누른 때. 바뀌면 입력칸에 이름을 회색 제안으로 보인다(spec 325) */
+  askNonce?: number;
 }
 
 interface Props {
@@ -88,7 +90,10 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   const [rect, setRectState] = useState<G.Rect | null>(() => readRect(vp()));
   const [dragging, setDragging] = useState(false);
   const messages = useChat((s) => s.messages);
+  const conversationId = useChat((s) => s.conversationId); // 최근 대화 목록에서 지금 대화는 불러오지 않게
   const [text, setText] = useState("");
+  // 서랍에서 연 굴뚝 이름 제안(회색). 에이전트는 화면 선택을 모른다: 사용자가 받아들인 이름만 질문 글로 간다(spec 325)
+  const [ghost, setGhost] = useState<string | null>(null);
   const pending = useChat((s) => s.pending); // 답을 기다리는 동안 스피너를 보여 준다
   const rectRef = useRef(rect);
   rectRef.current = rect;
@@ -202,6 +207,18 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages, pending]);
   useEffect(() => {
+    if (!siteContext?.askNonce || siteContext.initialPrompt) return;
+    setGhost(`${siteContext.stackCode ? `${siteContext.siteName} 굴뚝 ${siteContext.stackCode}` : siteContext.siteName} `);
+    inputRef.current?.focus({ preventScroll: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [siteContext?.askNonce]);
+  const acceptGhost = () => {
+    if (!ghost) return;
+    setText(ghost);
+    setGhost(null);
+    inputRef.current?.focus({ preventScroll: true });
+  };
+  useEffect(() => {
     if (!siteContext?.initialPrompt) return;
     setText(siteContext.initialPrompt);
     inputRef.current?.focus({ preventScroll: true });
@@ -273,6 +290,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     const value = text.trim();
     if (!value || (CARD_URL && pending)) return; // 답이 오기 전에는 다음 질문을 받지 않는다
     setText("");
+    setGhost(null); // 제안은 첫 질문까지만(그 뒤는 직전 대화로 이어진다)
     requestAnimationFrame(grow);
     sendMessage(value, ctx());
   };
@@ -372,9 +390,10 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
               <ul>
                 {recent.map((c) => (
                   <li key={c.conversation_id}>
-                    <button type="button" onClick={() => pickRecent(c.conversation_id)}>
+                    {/* 지금 대화는 다시 불러오지 않는다: 화면에 떠 있는 표·폼이 '다시 보기' 버튼으로 바뀌기 때문 */}
+                    <button type="button" onClick={() => pickRecent(c.conversation_id)} disabled={c.conversation_id === conversationId} aria-current={c.conversation_id === conversationId ? "true" : undefined}>
                       <span>{c.title}</span>
-                      <small>{c.last_at.slice(5, 16).replace("T", " ")} · {c.turns}턴</small>
+                      <small>{c.conversation_id === conversationId ? "지금 대화" : `${c.last_at.slice(5, 16).replace("T", " ")} · ${c.turns}턴`}</small>
                     </button>
                   </li>
                 ))}
@@ -510,6 +529,11 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
         />
 
         <form className={styles.composer} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          {ghost && !text && (
+            <div className={styles.chips}>
+              <button type="button" className={styles.chip} onClick={acceptGhost} title="질문 앞에 이 이름을 넣습니다(에이전트는 화면 선택을 따로 보지 않습니다)">{ghost.trim()} 넣기</button>
+            </div>
+          )}
           <div className={styles.composerRow}>
             <button type="button" className={`${styles.btn} ${styles.help}`} aria-label="무엇을 물어볼 수 있나요" title="무엇을 물어볼 수 있나요" onClick={() => showCards(!useChat.getState().cardsOpen)}>?</button>
             <label className={styles.sr} htmlFor="agent-window-input">질문 입력</label>
@@ -518,10 +542,13 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
               id="agent-window-input"
               rows={1}
               maxLength={1000}
-              placeholder={PLACEHOLDERS[ph]}
+              placeholder={ghost && !text ? `${ghost.trim()} … (Tab으로 넣기)` : PLACEHOLDERS[ph]}
               value={text}
               onChange={(e) => { setText(e.target.value); requestAnimationFrame(grow); }}
-              onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
+              onKeyDown={(e) => {
+                if (ghost && !text && (e.key === "Tab" || e.key === "ArrowRight")) { e.preventDefault(); acceptGhost(); return; }
+                if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); }
+              }}
             />
             <button type="submit" className={`${styles.btn} ${styles.send}`} aria-label="보내기" disabled={!!CARD_URL && pending}>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5" /><path d="M5 12l7-7 7 7" /></svg>
