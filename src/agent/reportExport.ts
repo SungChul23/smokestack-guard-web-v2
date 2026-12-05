@@ -7,6 +7,7 @@
 import type { ToolColumn, ToolResultView } from "./cards/ToolTable";
 import pretendardBold from "./fonts/Pretendard-Bold.woff2?url";
 import pretendardRegular from "./fonts/Pretendard-Regular.woff2?url";
+import { CARD_URL, agentHeaders } from "./chatStore";
 import { reportHtml } from "./reportPdf";
 
 // 인쇄 문서는 400·700만 쓴다(검증한 PDF에 들어간 글꼴이 이 둘뿐이었다). 600은 받지 않는다.
@@ -106,8 +107,42 @@ export async function waitForFonts(doc: Document, timeoutMs = 4000): Promise<voi
   await Promise.race([Promise.all([...loads, fonts.ready]).then(() => undefined), new Promise<void>((ok) => setTimeout(ok, timeoutMs))]).catch(() => undefined);
 }
 
-/** 숨은 창에 인쇄용 문서를 만들고, 글꼴을 기다린 뒤 인쇄를 연다(PDF로 저장은 인쇄 창에서 고른다). */
+/** AI 요약을 기다리는 최대 시간(서버 상한 10초 + 여유). 넘으면 AI 상자는 한 줄('만들지 못함')로 둔 채 인쇄한다. */
+export const AI_WAIT_MS = 11_000;
+
+/** 리포트 숫자(이미 받은 것)로 서버에 AI 요약을 청한다(spec 322 AI 자리, 2026-12-04). 실패·시간 초과는 failed로 돌려준다(인쇄는 막지 않는다). */
+export async function fetchReportAi(result: ToolResultView, waitMs = AI_WAIT_MS): Promise<unknown> {
+  if (!CARD_URL) return undefined; // 서버 없는 미리보기: 'AI 준비 중' 그대로
+  const sec = (result.summary.sections ?? {}) as { overview?: Record<string, unknown>; reception?: { rate?: Record<string, unknown> }; change?: { items?: Record<string, Record<string, unknown>> } };
+  const pick = (row: Record<string, unknown>) => {
+    const out: Record<string, unknown> = { stack_key: row.stack_key, subject: row.subject };
+    for (const it of ["nox", "sox"]) for (const k of ["max", "limit", "exceed", "rate"]) out[`${it}_${k}`] = row[`${it}_${k}`];
+    return out;
+  };
+  const body = {
+    target: sec.overview?.target ?? null,
+    period_label: sec.overview?.period_label ?? null,
+    as_of: sec.overview?.as_of ?? null,
+    reception: sec.reception?.rate ?? {},
+    change: Object.fromEntries(Object.entries(sec.change?.items ?? {}).map(([it, v]) => [it, { exceed_now: v.exceed_now ?? null, exceed_prev: v.exceed_prev ?? null }])),
+    rows: (result.rows as Record<string, unknown>[]).slice(0, 40).map(pick),
+  };
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), waitMs);
+  try {
+    const r = await fetch(`${CARD_URL}/agent/report/ai`, { method: "POST", headers: agentHeaders(), body: JSON.stringify(body), signal: ctl.signal });
+    return r.ok ? await r.json() : { status: "failed", error: `서버 ${r.status}` };
+  } catch (e) {
+    return { status: "failed", error: (e as Error).name === "AbortError" ? "응답이 늦어 기다리지 않음" : "연결 실패" };
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** 숨은 창에 인쇄용 문서를 만들고, 글꼴을 기다린 뒤 인쇄를 연다(PDF로 저장은 인쇄 창에서 고른다).
+ *  AI 요약은 최대 AI_WAIT_MS 기다린다. 늦거나 실패하면 AI 상자는 한 줄로 두고 그대로 인쇄한다. */
 export async function printReport(result: ToolResultView): Promise<void> {
+  const ai = await fetchReportAi(result);
   const frame = document.createElement("iframe");
   frame.setAttribute("aria-hidden", "true");
   // 크기 0이면 배치가 안 되어 글꼴을 받지 않는 브라우저가 있다: A4 폭으로 화면 밖에 둔다
@@ -120,7 +155,7 @@ export async function printReport(result: ToolResultView): Promise<void> {
     return;
   }
   doc.open();
-  doc.write(reportHtml(result, { fontCss: reportFontCss() }).html);
+  doc.write(reportHtml(result, { fontCss: reportFontCss(), ai }).html);
   doc.close();
   await waitForFonts(doc);
   // 크롬은 숨은 창(iframe)을 인쇄해도 'PDF로 저장' 기본 파일 이름을 바깥 페이지 제목으로 정한다.

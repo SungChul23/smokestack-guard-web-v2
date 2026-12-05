@@ -205,7 +205,11 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     stick.current = true; // 새 질문·새 답이 오면 다시 따라간다
     follow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, pending]);
+  }, [messages.length, pending]);
+  useEffect(() => {
+    follow(); // 있던 말풍선만 바뀜(표 다시 보기 등): 아래에 붙어 읽던 중일 때만 따라간다. 위에서 누른 '표 다시 보기'가 맨 아래로 끌어내리지 않게(2026-12-05)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages]);
   useEffect(() => {
     if (!siteContext?.askNonce || siteContext.initialPrompt) return;
     setGhost(`${siteContext.stackCode ? `${siteContext.siteName} 굴뚝 ${siteContext.stackCode}` : siteContext.siteName} `);
@@ -251,6 +255,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
   const [starterError, setStarterError] = useState<string | null>(null);
   // 내 최근 대화(spec 323 후속): 서버에 저장된 본인 대화를 골라 이어 간다
   const [recentOpen, setRecentOpen] = useState(false);
+  const [pdfBusy, setPdfBusy] = useState<number | null>(null); // AI 요약을 기다리는 동안(최대 11초) 같은 버튼을 다시 누르지 않게
   const [recent, setRecent] = useState<RecentConversation[] | null>(null);
   const [recentNote, setRecentNote] = useState<string | null>(null);
   const openRecent = () => {
@@ -460,7 +465,10 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 {m.result?.tool === "period_report" && m.result.status === "ok" && (
                   <div className={styles.chips}>
                     <button type="button" className={styles.chip} onClick={() => void downloadCsv(m.result!, CARD_URL, agentHeaders())}>CSV로 받기</button>
-                    <button type="button" className={styles.chip} onClick={() => void printReport(m.result!)}>PDF로 받기</button>
+                    <button type="button" className={styles.chip} disabled={pdfBusy === m.id}
+                      onClick={() => { setPdfBusy(m.id); void printReport(m.result!).finally(() => setPdfBusy(null)); }}>
+                      {pdfBusy === m.id ? "AI 요약 만드는 중…" : "PDF로 받기"}
+                    </button>
                   </div>
                 )}
                 {m.details?.length ? (
@@ -498,7 +506,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 )}
                 {m.replay && m.replay.state !== "done" && (
                   <div className={styles.chips}>
-                    <button type="button" className={styles.chip} disabled={m.replay.state === "loading"} onClick={() => void replayTables(m.id)}>
+                    <button type="button" className={styles.chip} disabled={m.replay.state === "loading"} onClick={() => void replayTables(m.id).then(() => msgRefs.current.get(m.id)?.scrollIntoView?.({ block: "nearest" }))}>
                       {m.replay.state === "loading" ? "다시 조회하는 중…" : m.replay.state === "error" ? "표 다시 보기(다시 시도)" : "표 다시 보기"}
                     </button>
                   </div>
