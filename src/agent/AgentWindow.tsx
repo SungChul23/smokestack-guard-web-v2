@@ -205,7 +205,11 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
     stick.current = true; // 새 질문·새 답이 오면 다시 따라간다
     follow();
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [messages, pending]);
+  }, [messages.length, pending]);
+  useEffect(() => {
+    follow(); // 있던 말풍선만 바뀜(표 다시 보기 등): 아래에 붙어 읽던 중일 때만 따라간다. 위에서 누른 '표 다시 보기'가 맨 아래로 끌어내리지 않게(2026-12-05)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages]);
   useEffect(() => {
     if (!siteContext?.askNonce || siteContext.initialPrompt) return;
     setGhost(`${siteContext.stackCode ? `${siteContext.siteName} 굴뚝 ${siteContext.stackCode}` : siteContext.siteName} `);
@@ -502,7 +506,7 @@ export default function AgentWindow({ onClose, mascotOn, onMascotChange, siteCon
                 )}
                 {m.replay && m.replay.state !== "done" && (
                   <div className={styles.chips}>
-                    <button type="button" className={styles.chip} disabled={m.replay.state === "loading"} onClick={() => void replayTables(m.id)}>
+                    <button type="button" className={styles.chip} disabled={m.replay.state === "loading"} onClick={() => void replayTables(m.id).then(() => msgRefs.current.get(m.id)?.scrollIntoView?.({ block: "nearest" }))}>
                       {m.replay.state === "loading" ? "다시 조회하는 중…" : m.replay.state === "error" ? "표 다시 보기(다시 시도)" : "표 다시 보기"}
                     </button>
                   </div>
