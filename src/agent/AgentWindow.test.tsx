@@ -460,3 +460,27 @@ describe("에이전트 창: 화면 돌아다니기(마스코트) 스위치", () 
   });
 });
 
+
+describe("에이전트 창: 스크롤(2026-12-05)", () => {
+  /** jsdom은 배치 계산이 없어 대화 영역의 높이·스크롤 값을 직접 정한다 */
+  function fakeLog(el: HTMLElement, top: number) {
+    let st = top;
+    Object.defineProperty(el, "scrollHeight", { configurable: true, get: () => 2000 });
+    Object.defineProperty(el, "clientHeight", { configurable: true, get: () => 400 });
+    Object.defineProperty(el, "scrollTop", { configurable: true, get: () => st, set: (v: number) => { st = v; } });
+  }
+
+  it("위에서 읽다가 있던 말풍선이 바뀌면(표 다시 보기) 아래로 끌어내리지 않고, 새 글이 오면 따라간다", () => {
+    const msgs = Array.from({ length: 5 }, (_, i) => ({ id: i + 1, who: (i % 2 ? "agent" : "user") as "agent" | "user", text: `글 ${i + 1}`, live: true, restored: true }));
+    useChat.setState({ messages: msgs });
+    open();
+    const log = screen.getByRole("log");
+    fakeLog(log, 100);
+    fireEvent.scroll(log); // 위로 올려 읽는 중(아래에서 멀다)
+    act(() => useChat.setState((s) => ({ messages: s.messages.map((m) => (m.id === 2 ? { ...m, text: "표를 채운 답" } : m)) })));
+    expect(log.scrollTop).toBe(100);
+    act(() => useChat.setState((s) => ({ messages: [...s.messages, { id: 6, who: "user", text: "새 질문" }] })));
+    expect(log.scrollTop).toBe(1600);
+    useChat.setState({ messages: [] });
+  });
+});

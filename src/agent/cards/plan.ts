@@ -102,27 +102,38 @@ const empty = (v: Value | undefined) => v === undefined || v === "" || (typeof v
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
 
 /** 문제가 있으면 사람이 읽는 문장 목록을 돌려준다(비면 실행할 수 있다). 서버 catalog.check와 같은 규칙이다. */
+/** 받침에 맞는 조사(을를·은는). 서버 app/tools/catalog.py josa와 같은 규칙(2026-12-04: '날짜을(를)'). */
+export function josa(word: string, pair: string): string {
+  const base = word.replace(/\s*\([^)]*\)\s*$/, "") || word; // '먼지(TSP)' → '먼지'
+  for (const ch of [...base].reverse()) {
+    const code = ch.charCodeAt(0) - 0xac00;
+    if (code >= 0 && code <= 11171) return code % 28 ? pair[0] : pair[1];
+    if (/[0-9A-Za-z]/.test(ch)) return `${pair[0]}(${pair[1]})`;
+  }
+  return `${pair[0]}(${pair[1]})`;
+}
+
 export function validate(card: CardDef, form: FormState, picked: Picked | null): string[] {
   const out: string[] = [];
   for (const cs of visibleSlots(card, form.values)) {
     const def = slotDef(cs);
     const v = form.values[cs.slot];
     if (empty(v)) {
-      if (cs.required) out.push(`${def.label}을(를) ${isEnum(cs) ? "선택" : "입력"}해 주십시오.`);
+      if (cs.required) out.push(`${def.label}${josa(def.label, "을를")} ${isEnum(cs) ? "선택" : "입력"}해 주십시오.`);
       continue;
     }
     if (isEnum(cs)) {
       const c = choicesOf(cs).find((x) => x.id === String(v));
       if (!c) out.push(`${def.label}의 값이 올바르지 않습니다.`);
-      else if (c.ready === false) out.push(`${def.label}: ${c.label}은(는) ${c.whyNot ?? "아직 쓸 수 없습니다"}.`);
+      else if (c.ready === false) out.push(`${c.label}${josa(c.label, "은는")} 아직 볼 수 없습니다(${c.whyNot ?? "준비 중"}).`);
     } else if (def.type === "number") {
       const n = Number(v);
       if (Number.isNaN(n) || (def.min !== undefined && n < def.min) || (def.max !== undefined && n > def.max)) {
         const range = def.min !== undefined && def.max !== undefined ? `${def.min}~${def.max} 사이` : def.min !== undefined ? `${def.min} 이상` : "숫자";
-        out.push(`${def.label}은(는) ${range}의 숫자여야 합니다.`);
+        out.push(`${def.label}${josa(def.label, "은는")} ${range}의 숫자여야 합니다.`);
       }
     } else if (def.type === "date" && !DATE.test(String(v))) {
-      out.push(`${def.label}은(는) YYYY-MM-DD 형식이어야 합니다.`);
+      out.push(`${def.label}${josa(def.label, "은는")} YYYY-MM-DD 형식이어야 합니다.`);
     }
   }
   for (const r of card.rules ?? []) {
